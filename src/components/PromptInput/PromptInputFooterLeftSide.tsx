@@ -37,7 +37,6 @@ import { Byline, KeyboardShortcutHint } from '@anthropic/ink';
 import { useTerminalSize } from '../../hooks/useTerminalSize.js';
 import { useTasksV2 } from '../../hooks/useTasksV2.js';
 import { formatDuration, formatFileSize } from '../../utils/format.js';
-import { useVoiceState } from '../../context/voice.js';
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js';
 import { isXtermJs, useHasSelection, useSelection } from '@anthropic/ink';
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js';
@@ -50,7 +49,6 @@ const proactiveModule = feature('PROACTIVE') || feature('KAIROS') ? require('../
 /* eslint-enable @typescript-eslint/no-require-imports */
 const NO_OP_SUBSCRIBE = (_cb: () => void) => () => {};
 const NULL = () => null;
-const MAX_VOICE_HINT_SHOWS = 3;
 
 const RSS_UPDATE_INTERVAL_MS = 5_000;
 const GOAL_TICK_INTERVAL_MS = 1_000;
@@ -272,9 +270,6 @@ function ModeIndicator({
     proactiveModule?.getNextTickAt ?? NULL,
     NULL,
   );
-  const voiceEnabled = false;
-  const voiceState = 'idle' as const;
-  const voiceWarmingUp = false;
   const hasSelection = useHasSelection();
   const selGetState = useSelection().getState;
   const hasNextTick = nextTickAt !== null;
@@ -292,8 +287,6 @@ function ModeIndicator({
   const escShortcut = useShortcutDisplay('chat:cancel', 'Chat', 'esc').toLowerCase();
   const todosShortcut = useShortcutDisplay('app:toggleTodos', 'Global', 'ctrl+t');
   const killAgentsShortcut = useShortcutDisplay('chat:killAgents', 'Chat', 'ctrl+x ctrl+k');
-  const voiceKeyShortcut = '';
-  const voiceHintUnderCap = false;
   const isKillAgentsConfirmShowing = useAppState(s => s.notifications.current?.key === 'kill-agents-confirm');
   const rssState = useRssDisplay();
 
@@ -481,14 +474,14 @@ function ModeIndicator({
     );
   }
 
-  // Only replace the idle voice hint when there's something to say — otherwise
-  // fall through instead of showing an empty Byline. "esc to clear" was removed
+  // Only show the Byline when there's something to say — otherwise fall
+  // through instead of showing an empty Byline. "esc to clear" was removed
   // (looked like "esc to interrupt" when idle; esc-clears-selection is standard
   // UX) leaving only ctrl+c (copyOnSelect off) and the xterm.js native-select hint.
   const copyOnSelect = getGlobalConfig().copyOnSelect ?? true;
   const selectionHintHasContent = hasSelection && (!copyOnSelect || isXtermJs());
 
-  // Warmup hint takes priority — when the user is actively holding
+  // Selection hint takes priority over the generic idle hints.
   // the activation key, show feedback regardless of other hints.
   if (isFullscreenEnvEnabled() && selectionHintHasContent) {
     // xterm.js (VS Code/Cursor/Windsurf) force-selection modifier is
@@ -514,20 +507,6 @@ function ModeIndicator({
               <KeyboardShortcutHint shortcut={isMac ? 'option+click' : 'shift+click'} action="native select" />
             ))}
         </Byline>
-      </Text>,
-    );
-  } else if (
-    feature('VOICE_MODE') &&
-    parts.length > 0 &&
-    showHint &&
-    voiceEnabled &&
-    voiceState === 'idle' &&
-    hintParts.length === 0 &&
-    voiceHintUnderCap
-  ) {
-    parts.push(
-      <Text dimColor key="voice-hint">
-        hold {voiceKeyShortcut} to speak
       </Text>,
     );
   }

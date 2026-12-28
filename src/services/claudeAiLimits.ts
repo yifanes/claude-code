@@ -14,11 +14,6 @@ import { getAPIMetadata } from './api/claude.js'
 import { getAnthropicClient } from './api/client.js'
 import { anthropicAdapter } from './providerUsage/adapters/anthropic.js'
 import { updateProviderBuckets } from './providerUsage/store.js'
-import {
-  processRateLimitHeaders,
-  shouldProcessRateLimits,
-} from './rateLimitMocking.js'
-
 // Re-export message functions from centralized location
 export {
   getRateLimitErrorMessage,
@@ -213,7 +208,7 @@ export async function checkQuotaStatus(): Promise<void> {
   }
 
   // Check if we should process rate limits (real subscriber or mock testing)
-  if (!shouldProcessRateLimits(isClaudeAISubscriber())) {
+  if (!isClaudeAISubscriber()) {
     return
   }
 
@@ -446,7 +441,7 @@ export function extractQuotaStatusFromHeaders(
   // Check if we need to process rate limits
   const isSubscriber = isClaudeAISubscriber()
 
-  if (!shouldProcessRateLimits(isSubscriber)) {
+  if (!isSubscriber) {
     // If we have any rate limit state, clear it
     rawUtilization = {}
     updateProviderBuckets('anthropic', [])
@@ -462,7 +457,7 @@ export function extractQuotaStatusFromHeaders(
   }
 
   // Process headers (applies mocks from /mock-limits command if active)
-  const headersToUse = processRateLimitHeaders(headers)
+  const headersToUse = headers
   rawUtilization = extractRawUtilization(headersToUse)
   updateProviderBuckets(
     'anthropic',
@@ -479,10 +474,7 @@ export function extractQuotaStatusFromHeaders(
 }
 
 export function extractQuotaStatusFromError(error: APIError): void {
-  if (
-    !shouldProcessRateLimits(isClaudeAISubscriber()) ||
-    error.status !== 429
-  ) {
+  if (!isClaudeAISubscriber() || error.status !== 429) {
     return
   }
 
@@ -490,7 +482,7 @@ export function extractQuotaStatusFromError(error: APIError): void {
     let newLimits = { ...currentLimits }
     if (error.headers) {
       // Process headers (applies mocks from /mock-limits command if active)
-      const headersToUse = processRateLimitHeaders(error.headers)
+      const headersToUse = error.headers
       rawUtilization = extractRawUtilization(headersToUse)
       updateProviderBuckets(
         'anthropic',

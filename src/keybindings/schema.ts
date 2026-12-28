@@ -177,8 +177,6 @@ export const KEYBINDING_ACTIONS = [
   'settings:close',
   'select:previousValue',
   'select:nextValue',
-  // Voice actions
-  'voice:pushToTalk',
 ] as const
 
 /**

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { extraUsage } from 'src/commands/extra-usage/index.js';
 import { Box, Text } from '@anthropic/ink';
 import { useClaudeAiLimits } from 'src/services/claudeAiLimitsHook.js';
-import { shouldProcessMockLimits } from 'src/services/rateLimitMocking.js'; // Used for /mock-limits command
 import { getRateLimitTier, getSubscriptionType, isClaudeAISubscriber } from 'src/utils/auth.js';
 import { hasClaudeAiBillingAccess } from 'src/utils/billing.js';
 import { MessageResponse } from '../MessageResponse.js';
@@ -65,7 +64,7 @@ export function RateLimitMessage({ text, onOpenRateLimitOptions }: RateLimitMess
   const isTeamOrEnterprise = subscriptionType === 'team' || subscriptionType === 'enterprise';
   const isMax20x = rateLimitTier === 'default_claude_max_20x';
   // Always show upsell when using /mock-limits command, otherwise show for subscribers
-  const shouldShowUpsell = shouldProcessMockLimits() || isClaudeAISubscriber();
+  const shouldShowUpsell = isClaudeAISubscriber();
 
   const canSeeRateLimitOptionsUpsell = shouldShowUpsell && !isMax20x;
 

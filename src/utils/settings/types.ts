@@ -920,20 +920,6 @@ export const SettingsSchema = lazySchema(() =>
               ),
           }
         : {}),
-      ...(feature('VOICE_MODE')
-        ? {
-            voiceEnabled: z
-              .boolean()
-              .optional()
-              .describe('Enable voice mode (hold-to-talk dictation)'),
-            voiceProvider: z
-              .enum(['anthropic', 'doubao'])
-              .optional()
-              .describe(
-                'Voice STT backend: "anthropic" (default) or "doubao" (Doubao ASR)',
-              ),
-          }
-        : {}),
       ...(feature('KAIROS')
         ? {
             assistant: z

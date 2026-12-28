@@ -250,17 +250,7 @@ export const ConfigTool = buildTool({
         }
       }
 
-      // 5a. Voice needs notifyChange so applySettingsChange resyncs
-      // AppState.settings (useVoiceEnabled reads settings.voiceEnabled)
-      // and the settings cache resets for the next /voice read.
-      if (feature('VOICE_MODE') && setting === 'voiceEnabled') {
-        const { settingsChangeDetector } = await import(
-          'src/utils/settings/changeDetector.js'
-        )
-        settingsChangeDetector.notifyChange('userSettings')
-      }
-
-      // 5b. Sync to AppState if needed for immediate UI effect
+      // 5. Sync to AppState if needed for immediate UI effect
       if (config.appStateKey) {
         const appKey = config.appStateKey
         context.setAppState(prev => {
