@@ -25,8 +25,6 @@ import {
   supportsTabStatus,
   wrapForMultiplexer,
 } from '@anthropic/ink'
-import { shutdownDatadog } from '../services/analytics/datadog.js'
-import { shutdown1PEventLogging } from '../services/analytics/firstPartyEventLogger.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -497,14 +495,7 @@ export async function gracefulShutdown(
   // awaits all pending axios POSTs (10s each), eating the full failsafe budget.
   // Lost analytics on slow networks are acceptable; a hanging exit is not.
   try {
-    await Promise.race([
-      Promise.all([
-        shutdown1PEventLogging(),
-        shutdownDatadog(),
-        closeSentry(2000),
-      ]),
-      sleep(500),
-    ])
+    await Promise.race([Promise.all([closeSentry(2000)]), sleep(500)])
   } catch {
     // Ignore analytics shutdown errors
   }
