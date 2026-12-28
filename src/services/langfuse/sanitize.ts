@@ -7,16 +7,10 @@ const REDACTED_FILE_TOOLS = new Set([
   'FileEditTool',
 ])
 const REDACTED_SHELL_TOOLS = new Set(['BashTool', 'PowerShellTool'])
-// Vault-class tools and tools that intentionally surface user secrets must
-// have their tool_result redacted in Langfuse traces. PR-2 ships VaultHttpFetch;
-// LocalVaultFetch is reserved for a future PR. Adding both here proactively
-// keeps Langfuse export safe even before the tools land.
-const SENSITIVE_OUTPUT_TOOLS = new Set([
-  'ConfigTool',
-  'MCPTool',
-  'VaultHttpFetch',
-  'LocalVaultFetch',
-])
+// Tools that intentionally surface user secrets must have their tool_result
+// redacted in Langfuse traces. Keep this list ahead of any tool that reads
+// credentials or config so Langfuse export stays safe.
+const SENSITIVE_OUTPUT_TOOLS = new Set(['ConfigTool', 'MCPTool'])
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

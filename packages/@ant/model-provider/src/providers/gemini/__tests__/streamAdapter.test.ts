@@ -177,4 +177,21 @@ describe('adaptGeminiStreamToAnthropic', () => {
     const messageDelta = events.find(event => event.type === 'message_delta')
     expect(messageDelta.usage.output_tokens).toBe(7)
   })
+
+  test('keeps counters when usage fields arrive in separate chunks', async () => {
+    const events = await collectEvents([
+      {
+        candidates: [{ content: { parts: [{ text: 'Hel' }] } }],
+        usageMetadata: { candidatesTokenCount: 5 },
+      },
+      {
+        candidates: [{ content: { parts: [{ text: 'lo' }] } }],
+        usageMetadata: { thoughtsTokenCount: 2 },
+      },
+    ])
+
+    const messageDelta = events.find(event => event.type === 'message_delta')
+    // Previously the second chunk reset candidates to 0 and reported 2.
+    expect(messageDelta.usage.output_tokens).toBe(7)
+  })
 })

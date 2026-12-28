@@ -5,8 +5,23 @@ import { sleep } from 'src/utils/sleep.js'
 const RETRYABLE_STATUS_CODES = new Set([408, 429, 500, 502, 503, 504, 529])
 const MAX_RETRY_AFTER_MS = 60_000
 
+/**
+ * Extract an HTTP status code from an error message when the error object
+ * carries no `.status`/`.statusCode` (common with hand-rolled fetch clients).
+ *
+ * Accepts the common shapes:
+ *   "429 Too Many Requests"                 (bare, at start)
+ *   "Error: 429 {...}"                       (custom client wrapper)
+ *   "Request failed with status code 429"   (axios default)
+ *   "HTTP 503 Service Unavailable"
+ *   "Too Many Requests (429)" / "failed (502)"
+ *
+ * The code must be delimited by a word boundary or ")" so that "4290 tokens"
+ * or "14291" do not match, and every prefix is \b-anchored so "gpt-429" does
+ * not either.
+ */
 const STATUS_CONTEXT_RE =
-  /(?:status(?:\s+code)?[:=\s]+|http(?:\s+error)?\s+|failed\s*\(\s*|^)(400|401|402|403|404|408|422|429|500|502|503|504|529)(?:\b|\))/i
+  /(?:\bstatus(?:\s+code)?\s*[:=]?\s*|\bhttp(?:\s+error)?\s*[:=]?\s*|\berror(?:\s+code)?\s*[:=]?\s*|\bfailed\s*\(\s*|\(\s*|^)\s*(400|401|402|403|404|408|422|429|500|502|503|504|529)(?=\b|\))/i
 
 function extractHttpStatus(error: unknown): number | undefined {
   if (!error || typeof error !== 'object') return undefined

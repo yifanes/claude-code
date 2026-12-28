@@ -3,7 +3,6 @@
  *
  * Each API client (Anthropic, OpenAI, Bedrock, ...) parses its own response
  * headers through a `ProviderUsageAdapter` and pushes buckets into the store.
- * A balance poller may additionally populate `ProviderBalance`.
  */
 
 export type BucketKind =
@@ -21,17 +20,9 @@ export interface ProviderUsageBucket {
   resetsAt?: number
 }
 
-export interface ProviderBalance {
-  currency: string
-  remaining: number
-  total?: number
-  updatedAt?: number
-}
-
 export interface ProviderUsage {
   providerId: string
   buckets: ProviderUsageBucket[]
-  balance?: ProviderBalance
 }
 
 export interface ProviderUsageAdapter {

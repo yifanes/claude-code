@@ -10,6 +10,13 @@ import { extractHeredocs, restoreHeredocs } from './heredoc.js'
 import { quote, tryParseShellCommand } from './shellQuote.js'
 
 /**
+ * Operator string (e.g. '&&', '|', '>'). shell-quote ≥1.12 ships its own
+ * types where `ControlOperator` is the object form `{ op }`; the string union
+ * lives on its `op` property.
+ */
+type ControlOperatorString = ControlOperator['op']
+
+/**
  * Generates placeholder strings with random salt to prevent injection attacks.
  * The salt prevents malicious commands from containing literal placeholder strings
  * that would be replaced during parsing, allowing command argument injection.
@@ -520,7 +527,7 @@ export function clearCommandPrefixCaches(): void {
   getCommandSubcommandPrefix.cache.clear()
 }
 
-const COMMAND_LIST_SEPARATORS = new Set<ControlOperator>([
+const COMMAND_LIST_SEPARATORS = new Set<ControlOperatorString>([
   '&&',
   '||',
   ';',
@@ -528,7 +535,7 @@ const COMMAND_LIST_SEPARATORS = new Set<ControlOperator>([
   '|',
 ])
 
-const ALL_SUPPORTED_CONTROL_OPERATORS = new Set<ControlOperator>([
+const ALL_SUPPORTED_CONTROL_OPERATORS = new Set<ControlOperatorString>([
   ...COMMAND_LIST_SEPARATORS,
   '>&',
   '>',

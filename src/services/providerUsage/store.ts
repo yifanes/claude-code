@@ -1,8 +1,4 @@
-import type {
-  ProviderBalance,
-  ProviderUsage,
-  ProviderUsageBucket,
-} from './types.js'
+import type { ProviderUsage, ProviderUsageBucket } from './types.js'
 
 type Listener = (snapshot: ProviderUsage) => void
 
@@ -29,18 +25,6 @@ export function updateProviderBuckets(
     ...current,
     providerId,
     buckets,
-  }
-  emit()
-}
-
-export function setProviderBalance(
-  providerId: string,
-  balance: ProviderBalance | null,
-): void {
-  current = {
-    ...current,
-    providerId,
-    ...(balance === null ? { balance: undefined } : { balance }),
   }
   emit()
 }

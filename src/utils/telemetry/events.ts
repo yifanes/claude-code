@@ -1,4 +1,4 @@
-import type { Attributes } from '@opentelemetry/api'
+import type { LogAttributes } from '@opentelemetry/api-logs'
 import { getEventLogger, getPromptId } from 'src/bootstrap/state.js'
 import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
@@ -39,8 +39,12 @@ export async function logOTelEvent(
     return
   }
 
-  const attributes: Attributes = {
-    ...getTelemetryAttributes(),
+  // @opentelemetry/api >=1.10 types AnyValue as `unknown`, while api-logs keeps
+  // its own stricter AnyValue union, so `Attributes` is not assignable to
+  // LogRecord.attributes. getTelemetryAttributes() only emits string values,
+  // so the cast is accurate at runtime.
+  const attributes: LogAttributes = {
+    ...(getTelemetryAttributes() as LogAttributes),
     'event.name': eventName,
     'event.timestamp': new Date().toISOString(),
     'event.sequence': eventSequence++,

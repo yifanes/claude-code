@@ -5,7 +5,6 @@ import { bedrockAdapter } from '../adapters/bedrock.js'
 import {
   getProviderUsage,
   resetProviderUsage,
-  setProviderBalance,
   subscribeProviderUsage,
   updateProviderBuckets,
 } from '../store.js'
@@ -109,12 +108,5 @@ describe('providerUsage store', () => {
     expect(getProviderUsage().buckets).toHaveLength(1)
     expect(seen).toEqual(['openai'])
     unsub()
-  })
-
-  test('setProviderBalance stores and clears', () => {
-    setProviderBalance('deepseek', { currency: 'USD', remaining: 3.5 })
-    expect(getProviderUsage().balance?.remaining).toBe(3.5)
-    setProviderBalance('deepseek', null)
-    expect(getProviderUsage().balance).toBeUndefined()
   })
 })

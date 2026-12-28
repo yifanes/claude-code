@@ -15,9 +15,11 @@ export async function* adaptGeminiStreamToAnthropic(
   let sawToolUse = false
   let finishReason: string | undefined
   let rawPromptTokens = 0
+  let cachedReadTokens = 0
+  let candidateTokens = 0
+  let thoughtTokens = 0
   let inputTokens = 0
   let outputTokens = 0
-  let cachedReadTokens = 0
 
   for await (const chunk of stream) {
     const usage = chunk.usageMetadata
@@ -36,12 +38,20 @@ export async function* adaptGeminiStreamToAnthropic(
       ) {
         inputTokens = Math.max(0, rawPromptTokens - cachedReadTokens)
       }
+      // Output tokens: cache each counter separately so a chunk that only
+      // carries thoughtsTokenCount (or only candidatesTokenCount) does not
+      // reset the other to zero.
+      if (usage.candidatesTokenCount !== undefined) {
+        candidateTokens = usage.candidatesTokenCount
+      }
+      if (usage.thoughtsTokenCount !== undefined) {
+        thoughtTokens = usage.thoughtsTokenCount
+      }
       if (
         usage.candidatesTokenCount !== undefined ||
         usage.thoughtsTokenCount !== undefined
       ) {
-        outputTokens =
-          (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0)
+        outputTokens = candidateTokens + thoughtTokens
       }
     }
 

@@ -8,7 +8,10 @@ import type { ReleaseChannel } from './config.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 
 export type InstallStatus =
-  'success' | 'no_permissions' | 'install_failed' | 'in_progress'
+  | 'success'
+  | 'no_permissions'
+  | 'install_failed'
+  | 'in_progress'
 
 export type AutoUpdaterResult = {
   version: string | null

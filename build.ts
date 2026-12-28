@@ -2,6 +2,11 @@ import { readdir, readFile, writeFile, cp } from 'fs/promises'
 import { join } from 'path'
 import { getMacroDefines } from './scripts/defines.ts'
 import { DEFAULT_BUILD_FEATURES } from './scripts/defines.ts'
+import { assertBunVersion } from './scripts/bunVersion.ts'
+
+// Bun.build's `features` option (used for feature() dead-code elimination) needs
+// a recent Bun; older versions fail on feature-gated require() calls.
+assertBunVersion()
 
 const outdir = 'dist'
 

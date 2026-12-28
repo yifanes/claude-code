@@ -1729,7 +1729,9 @@ export function shouldSkipPluginAutoupdate(): boolean {
 }
 
 export type AutoUpdaterDisabledReason =
-  { type: 'development' } | { type: 'env'; envVar: string } | { type: 'config' }
+  | { type: 'development' }
+  | { type: 'env'; envVar: string }
+  | { type: 'config' }
 
 export function formatAutoUpdaterDisabledReason(
   reason: AutoUpdaterDisabledReason,

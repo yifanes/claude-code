@@ -18,6 +18,9 @@ export class StallTimeoutError extends Error {
   }
 }
 
+/** Install method returned by downloadVersion(), kept for signature parity with upstream. */
+export type InstallMethod = 'npm' | 'binary'
+
 export async function getLatestVersionFromArtifactory(
   _tag: string = 'latest',
 ): Promise<string> {
@@ -31,8 +34,10 @@ export async function getLatestVersionFromBinaryRepo(
   throw new StallTimeoutError()
 }
 
+// Accepts a channel name ("stable"/"latest") or an explicit version string,
+// matching the upstream signature that installer.ts relies on.
 export async function getLatestVersion(
-  _channel?: ReleaseChannel,
+  _channelOrVersion: string,
 ): Promise<string> {
   throw new StallTimeoutError()
 }
@@ -55,7 +60,7 @@ export async function downloadVersionFromBinaryRepo(
 export async function downloadVersion(
   _version: string,
   _destinationDir: string,
-): Promise<void> {
+): Promise<InstallMethod> {
   throw new StallTimeoutError()
 }
 

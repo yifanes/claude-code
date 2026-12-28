@@ -79,7 +79,13 @@ export type SpeculationState =
 export const IDLE_SPECULATION_STATE: SpeculationState = { status: 'idle' }
 
 export type FooterItem =
-  'tasks' | 'tmux' | 'bagel' | 'teams' | 'bridge' | 'companion' | 'bg_agent'
+  | 'tasks'
+  | 'tmux'
+  | 'bagel'
+  | 'teams'
+  | 'bridge'
+  | 'companion'
+  | 'bg_agent'
 
 export type AppState = DeepImmutable<{
   settings: SettingsJson

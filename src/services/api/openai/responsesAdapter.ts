@@ -7,7 +7,11 @@ import { parseRetryAfterMs } from '../thirdPartyRetry.js'
 type ResponsesInputItem = Record<string, unknown>
 type ResponsesTool = Record<string, unknown>
 export type ResponsesReasoningEffort =
-  'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'xhigh'
+  | 'max'
 
 type ResponsesRequest = {
   model: string

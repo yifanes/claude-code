@@ -125,7 +125,10 @@ export type ResponseOutput = {
 }
 
 export type SendMessageToolOutput =
-  MessageOutput | BroadcastOutput | RequestOutput | ResponseOutput
+  | MessageOutput
+  | BroadcastOutput
+  | RequestOutput
+  | ResponseOutput
 
 const UDS_INLINE_TOKEN_MARKER = '#token='
 
