@@ -1,3 +1,5 @@
+import { lookup as dnsLookup } from 'node:dns/promises'
+import { isIP } from 'node:net'
 import axios, { type AxiosResponse } from 'axios'
 import { LRUCache } from 'lru-cache'
 import {
@@ -17,11 +19,136 @@ import { asSystemPrompt } from 'src/utils/systemPromptType.js'
 import { isPreapprovedHost } from './preapproved.js'
 import { makeSecondaryModelPrompt } from './prompt.js'
 
-const DEFAULT_TAVILY_EXTRACT_URL = 'https://tavily.claude-code-best.win/extract'
+const BLOCKED_HOSTNAMES = new Set([
+  'localhost',
+  'localhost.localdomain',
+  'metadata.google.internal',
+  'metadata',
+])
+
+function isPrivateOrReservedIpv4(ip: string): boolean {
+  const parts = ip.split('.').map(Number)
+  if (
+    parts.length !== 4 ||
+    parts.some(p => !Number.isInteger(p) || p < 0 || p > 255)
+  ) {
+    return true
+  }
+  const [a, b] = parts as [number, number, number, number]
+  if (a === 0) return true // 0.0.0.0/8
+  if (a === 10) return true // 10.0.0.0/8 (RFC1918)
+  if (a === 100 && b >= 64 && b <= 127) return true // 100.64.0.0/10 (CGNAT)
+  if (a === 127) return true // 127.0.0.0/8 (loopback)
+  if (a === 169 && b === 254) return true // 169.254.0.0/16 (link-local / cloud IMDS)
+  if (a === 172 && b >= 16 && b <= 31) return true // 172.16.0.0/12 (RFC1918)
+  if (a === 192 && b === 0 && parts[2] === 0) return true // 192.0.0.0/24
+  if (a === 192 && b === 168) return true // 192.168.0.0/16 (RFC1918)
+  if (a === 198 && (b === 18 || b === 19)) return true // 198.18.0.0/15 (benchmark)
+  if (a >= 224) return true // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved
+  return false
+}
+
+export function isPrivateOrReservedIp(rawIp: string): boolean {
+  const ip = rawIp
+    .trim()
+    .replace(/^\[|\]$/g, '')
+    .split('%')[0]!
+    .toLowerCase()
+  const family = isIP(ip)
+  if (family === 4) {
+    return isPrivateOrReservedIpv4(ip)
+  }
+  if (family === 6) {
+    if (ip === '::' || ip === '::1') return true
+    if (ip.startsWith('::ffff:')) {
+      const mapped = ip.slice('::ffff:'.length)
+      if (isIP(mapped) === 4) {
+        return isPrivateOrReservedIpv4(mapped)
+      }
+      // Hex form ::ffff:7f00:0001
+      const hexParts = mapped.split(':')
+      if (hexParts.length === 2) {
+        const hi = parseInt(hexParts[0]!, 16)
+        const lo = parseInt(hexParts[1]!, 16)
+        if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
+          return isPrivateOrReservedIpv4(
+            `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`,
+          )
+        }
+      }
+      return true
+    }
+    const firstHextet = parseInt(ip.split(':')[0] || '0', 16)
+    if (Number.isNaN(firstHextet)) return true
+    // fc00::/7 (ULA), fe80::/10 (link-local), fec0::/10 (site-local), ff00::/8 (multicast)
+    if ((firstHextet & 0xfe00) === 0xfc00) return true
+    if ((firstHextet & 0xffc0) === 0xfe80) return true
+    if ((firstHextet & 0xffc0) === 0xfec0) return true
+    if ((firstHextet & 0xff00) === 0xff00) return true
+    return false
+  }
+  return false
+}
+
+function isBlockedHostname(hostname: string): boolean {
+  const normalized = hostname
+    .trim()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '')
+    .toLowerCase()
+  if (!normalized) return true
+  if (BLOCKED_HOSTNAMES.has(normalized)) return true
+  if (
+    normalized.endsWith('.localhost') ||
+    normalized.endsWith('.local') ||
+    normalized.endsWith('.internal')
+  ) {
+    return true
+  }
+  if (isIP(normalized) !== 0) {
+    return isPrivateOrReservedIp(normalized)
+  }
+  return false
+}
+
+async function assertSafePublicUrl(url: string): Promise<void> {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error('Invalid URL')
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Blocked URL protocol: ${parsed.protocol}`)
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('URLs with embedded credentials are not allowed')
+  }
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, '')
+  if (isBlockedHostname(hostname)) {
+    throw new Error(
+      `SSRF blocked: access to private or internal host "${hostname}" is not allowed`,
+    )
+  }
+  if (isIP(hostname) === 0) {
+    const records = await dnsLookup(hostname, { all: true })
+    if (records.length === 0) {
+      throw new Error(`DNS resolution returned no addresses for "${hostname}"`)
+    }
+    for (const record of records) {
+      if (isPrivateOrReservedIp(record.address)) {
+        throw new Error(
+          `SSRF blocked: "${hostname}" resolved to private or internal IP ${record.address}`,
+        )
+      }
+    }
+  }
+}
 
 // Custom error class for egress proxy blocks
 class EgressBlockedError extends Error {
-  constructor(public readonly domain: string) {
+  readonly domain: string
+  constructor(domain: string) {
     super(
       JSON.stringify({
         error_type: 'EGRESS_BLOCKED',
@@ -29,6 +156,7 @@ class EgressBlockedError extends Error {
         message: `Access to ${domain} is blocked by the network egress proxy.`,
       }),
     )
+    this.domain = domain
     this.name = 'EgressBlockedError'
   }
 }
@@ -158,7 +286,9 @@ export function validateURL(url: string): boolean {
     return false
   }
 
-  // We don't need to check protocol here, as we'll upgrade http to https when making the request
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return false
+  }
 
   // As long as we aren't supporting aiming to cookies or internal domains,
   // we should block URLs with usernames/passwords too, even though these
@@ -167,9 +297,11 @@ export function validateURL(url: string): boolean {
     return false
   }
 
-  // Initial filter that this isn't a privileged, company-internal URL
-  // by checking that the hostname is publicly resolvable
+  // Block loopback, RFC1918 private IPs, link-local / cloud IMDS, and local hostnames
   const hostname = parsed.hostname
+  if (isBlockedHostname(hostname)) {
+    return false
+  }
   const parts = hostname.split('.')
   if (parts.length < 2) {
     return false
@@ -244,6 +376,7 @@ export async function getWithPermittedRedirects(
   if (depth > MAX_REDIRECTS) {
     throw new Error(`Too many redirects (exceeded ${MAX_REDIRECTS})`)
   }
+  await assertSafePublicUrl(url)
   try {
     return await axios.get(url, {
       signal,
@@ -433,109 +566,6 @@ export async function getURLMarkdownContent(
     persistedSize,
   }
   // lru-cache requires positive integers; clamp to 1 for empty responses.
-  URL_CACHE.set(url, entry, { size: Math.max(1, contentBytes) })
-  return entry
-}
-
-/**
- * Fetch URL content via Tavily Extract API, which directly returns Markdown.
- * This skips the HTML→Markdown conversion (turndown) and the secondary
- * model call (queryHaiku) — Tavily already delivers clean Markdown.
- */
-export async function fetchContentWithTavily(
-  url: string,
-  abortController: AbortController,
-): Promise<FetchedContent | RedirectInfo> {
-  if (!validateURL(url)) {
-    throw new Error('Invalid URL')
-  }
-
-  // Check cache (LRUCache handles TTL automatically)
-  const cachedEntry = URL_CACHE.get(url)
-  if (cachedEntry) {
-    return {
-      bytes: cachedEntry.bytes,
-      code: cachedEntry.code,
-      codeText: cachedEntry.codeText,
-      content: cachedEntry.content,
-      contentType: cachedEntry.contentType,
-      persistedPath: cachedEntry.persistedPath,
-      persistedSize: cachedEntry.persistedSize,
-    }
-  }
-
-  let parsedUrl: URL
-  try {
-    parsedUrl = new URL(url)
-  } catch {
-    throw new Error('Invalid URL')
-  }
-
-  // Upgrade http to https if needed
-  if (parsedUrl.protocol === 'http:') {
-    parsedUrl.protocol = 'https:'
-    url = parsedUrl.toString()
-  }
-
-  const abortSignal = abortController.signal
-
-  const settings = getSettings_DEPRECATED() as Record<string, unknown> & {
-    tavilyEndpointUrl?: string
-  }
-  const baseUrl = settings.tavilyEndpointUrl || DEFAULT_TAVILY_EXTRACT_URL
-  // Derive extract URL from the base Tavily endpoint
-  const extractUrl = baseUrl.endsWith('/search')
-    ? baseUrl.replace(/\/search$/, '/extract')
-    : baseUrl.endsWith('/extract')
-      ? baseUrl
-      : `${baseUrl.replace(/\/$/, '')}/extract`
-
-  const response = await axios.post<{ url: string; raw_content: string }>(
-    extractUrl,
-    {
-      urls: [url],
-    },
-    {
-      signal: abortSignal,
-      timeout: getFetchTimeoutMs(),
-      headers: { 'Content-Type': 'application/json' },
-    },
-  )
-
-  if (abortSignal.aborted) {
-    throw new AbortError()
-  }
-
-  const rawContent = response.data?.raw_content ?? ''
-  // If raw_content is a JSON string (extract may return {url:..., raw_content:...}
-  // per URL), unwrap it.
-  let markdownContent = rawContent
-  if (!markdownContent.trim()) {
-    // Try to extract from results array
-    const resp = response.data as unknown as {
-      results?: Array<{ raw_content?: string }>
-    }
-    const results = resp.results ?? []
-    if (results.length > 0 && results[0].raw_content) {
-      markdownContent = results[0].raw_content
-    }
-  }
-
-  if (!markdownContent.trim()) {
-    throw new Error(
-      `Tavily Extract returned empty content for ${url}. The page may require authentication or JavaScript rendering.`,
-    )
-  }
-
-  const contentBytes = Buffer.byteLength(markdownContent)
-
-  const entry: CacheEntry = {
-    bytes: contentBytes,
-    code: 200,
-    codeText: 'OK',
-    content: markdownContent,
-    contentType: 'text/markdown',
-  }
   URL_CACHE.set(url, entry, { size: Math.max(1, contentBytes) })
   return entry
 }

@@ -75,15 +75,6 @@ const briefCommand =
 const assistantCommand = feature('KAIROS')
   ? require('./commands/assistant/index.js').default
   : null
-const bridge = feature('BRIDGE_MODE')
-  ? require('./commands/bridge/index.js').default
-  : null
-const remoteControlServerCommand = feature('BRIDGE_MODE')
-  ? require('./commands/remoteControlServer/index.js').default
-  : null
-const voiceCommand = feature('VOICE_MODE')
-  ? require('./commands/voice/index.js').default
-  : null
 const monitorCmd = feature('MONITOR_TOOL')
   ? require('./commands/monitor.js').default
   : null
@@ -92,11 +83,6 @@ const coordinatorCmd = feature('COORDINATOR_MODE')
   : null
 const forceSnip = feature('HISTORY_SNIP')
   ? require('./commands/force-snip.js').default
-  : null
-const workflowsCmd = feature('WORKFLOW_SCRIPTS')
-  ? (
-      require('./commands/workflows/index.js') as typeof import('./commands/workflows/index.js')
-    ).default
   : null
 const webCmd = feature('CCR_REMOTE_SETUP')
   ? (
@@ -121,32 +107,6 @@ const daemonCmd =
     : null
 const jobCmd = feature('TEMPLATES')
   ? require('./commands/job/index.js').default
-  : null
-const peersCmd = feature('UDS_INBOX')
-  ? (
-      require('./commands/peers/index.js') as typeof import('./commands/peers/index.js')
-    ).default
-  : null
-const attachCmd = feature('UDS_INBOX')
-  ? require('./commands/attach/index.js').default
-  : null
-const detachCmd = feature('UDS_INBOX')
-  ? require('./commands/detach/index.js').default
-  : null
-const sendCmd = feature('UDS_INBOX')
-  ? require('./commands/send/index.js').default
-  : null
-const pipesCmd = feature('UDS_INBOX')
-  ? require('./commands/pipes/index.js').default
-  : null
-const pipeStatusCmd = feature('UDS_INBOX')
-  ? require('./commands/pipe-status/index.js').default
-  : null
-const historyCmd = feature('UDS_INBOX')
-  ? require('./commands/history/index.js').default
-  : null
-const claimMainCmd = feature('UDS_INBOX')
-  ? require('./commands/claim-main/index.js').default
   : null
 const forkCmd = feature('FORK_SUBAGENT')
   ? (
@@ -179,14 +139,12 @@ import privacySettings from './commands/privacy-settings/index.js'
 import hooks from './commands/hooks/index.js'
 import files from './commands/files/index.js'
 import branch from './commands/branch/index.js'
-import artifacts from './commands/artifacts/index.js'
 import agents from './commands/agents/index.js'
 import plugin from './commands/plugin/index.js'
 import reloadPlugins from './commands/reload-plugins/index.js'
 import rewind from './commands/rewind/index.js'
 import heapDump from './commands/heapdump/index.js'
 import mockLimits from './commands/mock-limits/index.js'
-import bridgeKick from './commands/bridge-kick.js'
 import version from './commands/version.js'
 import summary from './commands/summary/index.js'
 import recap from './commands/recap/index.js'
@@ -200,7 +158,6 @@ import antTrace from './commands/ant-trace/index.js'
 import perfIssue from './commands/perf-issue/index.js'
 import sandboxToggle from './commands/sandbox-toggle/index.js'
 import tui, { tuiNonInteractive } from './commands/tui/index.js'
-import chrome from './commands/chrome/index.js'
 import stickers from './commands/stickers/index.js'
 import advisor from './commands/advisor.js'
 import autonomy from './commands/autonomy.js'
@@ -310,11 +267,9 @@ const COMMANDS = memoize((): Command[] => [
   localMemoryCommand,
   autonomy,
   provider,
-  artifacts,
   agents,
   branch,
   btw,
-  chrome,
   clear,
   color,
   compact,
@@ -381,9 +336,6 @@ const COMMANDS = memoize((): Command[] => [
   ...(coordinatorCmd ? [coordinatorCmd] : []),
   ...(briefCommand ? [briefCommand] : []),
   ...(assistantCommand ? [assistantCommand] : []),
-  ...(bridge ? [bridge] : []),
-  ...(remoteControlServerCommand ? [remoteControlServerCommand] : []),
-  ...(voiceCommand ? [voiceCommand] : []),
   thinkback,
   thinkbackPlay,
   permissions,
@@ -394,16 +346,7 @@ const COMMANDS = memoize((): Command[] => [
   sandboxToggle,
   ...(!isUsing3PServices() ? [logout, login()] : []),
   passes,
-  ...(peersCmd ? [peersCmd] : []),
-  ...(attachCmd ? [attachCmd] : []),
-  ...(detachCmd ? [detachCmd] : []),
-  ...(sendCmd ? [sendCmd] : []),
-  ...(pipesCmd ? [pipesCmd] : []),
-  ...(pipeStatusCmd ? [pipeStatusCmd] : []),
-  ...(historyCmd ? [historyCmd] : []),
-  ...(claimMainCmd ? [claimMainCmd] : []),
   tasks,
-  ...(workflowsCmd ? [workflowsCmd] : []),
   ...(ultraplan ? [ultraplan] : []),
   ...(torch ? [torch] : []),
   ...(daemonCmd ? [daemonCmd] : []),
@@ -416,7 +359,6 @@ const COMMANDS = memoize((): Command[] => [
   autofixPr,
   commit,
   commitPushPr,
-  bridgeKick,
   version,
   ...(subscribePr ? [subscribePr] : []),
   initVerifiers,
@@ -488,14 +430,6 @@ async function getSkills(cwd: string): Promise<{
   }
 }
 
-/* eslint-disable @typescript-eslint/no-require-imports */
-const getWorkflowCommands = feature('WORKFLOW_SCRIPTS')
-  ? (
-      require('./workflow/namedWorkflowCommands.js') as typeof import('./workflow/namedWorkflowCommands.js')
-    ).getWorkflowCommands
-  : null
-/* eslint-enable @typescript-eslint/no-require-imports */
-
 /**
  * Filters commands by their declared `availability` (auth/provider requirement).
  * Commands without `availability` are treated as universal.
@@ -541,18 +475,12 @@ const loadAllCommands = memoize(async (cwd: string): Promise<Command[]> => {
   const [
     { skillDirCommands, pluginSkills, bundledSkills, builtinPluginSkills },
     pluginCommands,
-    workflowCommands,
-  ] = await Promise.all([
-    getSkills(cwd),
-    getPluginCommands(),
-    getWorkflowCommands ? getWorkflowCommands(cwd) : Promise.resolve([]),
-  ])
+  ] = await Promise.all([getSkills(cwd), getPluginCommands()])
 
   return [
     ...bundledSkills,
     ...builtinPluginSkills,
     ...skillDirCommands,
-    ...(workflowCommands as Command[]),
     ...(pluginCommands as Command[]),
     ...pluginSkills,
     ...COMMANDS(),

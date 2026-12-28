@@ -194,31 +194,13 @@ async function uploadToGist(
 }
 
 /**
- * Fallback upload via 0x0.st (free text paste service).
- * Only used when gh gist fails and --allow-public-fallback is set.
- */
-async function uploadTo0x0(filePath: string): Promise<string> {
-  const result = await execFileAsync(
-    'curl',
-    ['-s', '-F', `file=@${filePath}`, 'https://0x0.st'],
-    { timeout: 20000 },
-  )
-  const url = result.stdout.trim()
-  if (!url.startsWith('https://') && !url.startsWith('http://')) {
-    throw new Error(`0x0.st returned unexpected output: ${url.slice(0, 100)}`)
-  }
-  return url
-}
-
-/**
  * Parses /share flags.
- * Supported: --public, --private (default), --mask-secrets, --summary-only, --allow-public-fallback
+ * Supported: --public, --private (default), --mask-secrets (default on), --no-mask-secrets, --summary-only
  */
 interface ShareOptions {
   isPublic: boolean
   maskSecrets: boolean
   summaryOnly: boolean
-  allowPublicFallback: boolean
   valid: boolean
 }
 
@@ -231,24 +213,22 @@ function parseShareArgs(args: string): ShareOptions {
         '--public',
         '--private',
         '--mask-secrets',
+        '--no-mask-secrets',
         '--summary-only',
-        '--allow-public-fallback',
       ].includes(p),
   )
   if (unknownFlags.length > 0) {
     return {
       isPublic: false,
-      maskSecrets: false,
+      maskSecrets: true,
       summaryOnly: false,
-      allowPublicFallback: false,
       valid: false,
     }
   }
   return {
     isPublic: parts.includes('--public'),
-    maskSecrets: parts.includes('--mask-secrets'),
+    maskSecrets: !parts.includes('--no-mask-secrets'),
     summaryOnly: parts.includes('--summary-only'),
-    allowPublicFallback: parts.includes('--allow-public-fallback'),
     valid: true,
   }
 }
@@ -257,7 +237,7 @@ const share: Command = {
   type: 'local',
   name: 'share',
   description:
-    'Upload the current session log to GitHub Gist. Flags: --public, --private (default), --mask-secrets, --summary-only, --allow-public-fallback',
+    'Upload the current session log to GitHub Gist. Flags: --public, --private (default), --mask-secrets (default), --no-mask-secrets, --summary-only',
   isHidden: false,
   isEnabled: () => true,
   supportsNonInteractive: true,
@@ -269,13 +249,13 @@ const share: Command = {
         return {
           type: 'text',
           value: [
-            'Usage: /share [--public|--private] [--mask-secrets] [--summary-only] [--allow-public-fallback]',
+            'Usage: /share [--public|--private] [--mask-secrets|--no-mask-secrets] [--summary-only]',
             '',
-            '  --public               Create a public Gist (default: secret)',
-            '  --private              Create a secret Gist (default)',
-            '  --mask-secrets         Redact API keys, tokens, and secrets before uploading',
-            '  --summary-only         Upload a summary (first 200 chars per turn) instead of full log',
-            '  --allow-public-fallback  Fall back to 0x0.st if gh gist fails',
+            '  --public           Create a public Gist (default: secret)',
+            '  --private          Create a secret Gist (default)',
+            '  --mask-secrets     Redact API keys, tokens, and secrets before uploading (default: enabled)',
+            '  --no-mask-secrets  Disable secret redaction before uploading',
+            '  --summary-only     Upload a summary (first 200 chars per turn) instead of full log',
           ].join('\n'),
         }
       }
@@ -314,7 +294,7 @@ const share: Command = {
       }
 
       const hasGh = await ghAvailable()
-      if (!hasGh && !opts.allowPublicFallback) {
+      if (!hasGh) {
         logEvent('tengu_share_failed', {
           reason:
             'gh_not_installed' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -332,8 +312,6 @@ const share: Command = {
             '',
             'Then run:',
             `  \`gh gist create "${logPath}" --secret --filename claude-session.jsonl\``,
-            '',
-            'Or use `--allow-public-fallback` to upload to 0x0.st instead.',
             '',
             '_Privacy note: the JSONL contains everything typed in this session,_',
             '_including tool outputs. Review before sharing._',
@@ -375,24 +353,8 @@ const share: Command = {
       }
 
       try {
-        let url: string
-        let method: string
-
-        if (hasGh) {
-          try {
-            url = await uploadToGist(tmpFile, opts.isPublic)
-            method = 'GitHub Gist'
-          } catch (gistErr: unknown) {
-            if (!opts.allowPublicFallback) throw gistErr
-            // Gist failed — try 0x0.st fallback
-            url = await uploadTo0x0(tmpFile)
-            method = '0x0.st (fallback)'
-          }
-        } else {
-          // No gh, but --allow-public-fallback was set
-          url = await uploadTo0x0(tmpFile)
-          method = '0x0.st (fallback)'
-        }
+        const url = await uploadToGist(tmpFile, opts.isPublic)
+        const method = 'GitHub Gist'
 
         logEvent('tengu_share_succeeded', {
           visibility: (opts.isPublic

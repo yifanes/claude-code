@@ -65,25 +65,13 @@ async function postBuild() {
     }
   }
 
-  // Step 2: Copy native addon files
-  const audioCaptureDir = join(outdir, 'vendor', 'audio-capture')
-  await cp('vendor/audio-capture', audioCaptureDir, {
-    recursive: true,
-  } as never)
-  console.log(`Copied vendor/audio-capture/ → ${audioCaptureDir}/`)
-
+  // Step 2: Copy vendored ripgrep binary if explicitly present
   const ripgrepDir = join(outdir, 'vendor', 'ripgrep')
   if (existsSync('src/utils/vendor/ripgrep')) {
     await cp('src/utils/vendor/ripgrep', ripgrepDir, {
       recursive: true,
     } as never)
     console.log(`Copied src/utils/vendor/ripgrep/ → ${ripgrepDir}/`)
-  } else {
-    // postinstall treats a failed ripgrep download as non-fatal; don't fail
-    // the whole release build because of it (runtime falls back to system rg).
-    console.warn(
-      'Warning: src/utils/vendor/ripgrep/ not found; skipping vendored ripgrep',
-    )
   }
 
   // Step 3: Generate dual entry points

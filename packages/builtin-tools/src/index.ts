@@ -41,12 +41,10 @@ export { TestingPermissionTool } from './tools/testing/TestingPermissionTool.js'
 // Feature-gated tools
 export { OVERFLOW_TEST_TOOL_NAME } from './tools/OverflowTestTool/OverflowTestTool.js'
 export { CtxInspectTool } from './tools/CtxInspectTool/CtxInspectTool.js'
-export { ListPeersTool } from './tools/ListPeersTool/ListPeersTool.js'
 export { MonitorTool } from './tools/MonitorTool/MonitorTool.js'
 export { PowerShellTool } from './tools/PowerShellTool/PowerShellTool.js'
 export { PushNotificationTool } from './tools/PushNotificationTool/PushNotificationTool.js'
 export { REPLTool } from './tools/REPLTool/REPLTool.js'
-export { ArtifactTool } from './tools/ArtifactTool/ArtifactTool.js'
 export { RemoteTriggerTool } from './tools/RemoteTriggerTool/RemoteTriggerTool.js'
 export { ReviewArtifactTool } from './tools/ReviewArtifactTool/ReviewArtifactTool.js'
 export { CronCreateTool } from './tools/ScheduleCronTool/CronCreateTool.js'
@@ -63,16 +61,6 @@ export { TeamDeleteTool } from './tools/TeamDeleteTool/TeamDeleteTool.js'
 export { TerminalCaptureTool } from './tools/TerminalCaptureTool/TerminalCaptureTool.js'
 export { VerifyPlanExecutionTool } from './tools/VerifyPlanExecutionTool/VerifyPlanExecutionTool.js'
 export { WebBrowserTool } from './tools/WebBrowserTool/WebBrowserTool.js'
-// WorkflowTool 实现已迁移到 @claude-code-best/workflow-engine（独立包，端口适配）。
-// 注意：本 commit 移除了 builtin-tools 的 WorkflowTool 值导出和 getWorkflowCommands。
-// - WorkflowTool 工厂：改由 @claude-code-best/workflow-engine 的 createWorkflowTool 提供
-// - getWorkflowCommands：已移除，功能迁至 src/workflow/namedWorkflowCommands.ts
-// 第三方若从本包 import 这两个符号，需切换到新路径。
-export {
-  createWorkflowTool,
-  WORKFLOW_TOOL_NAME,
-  type WorkflowToolDescriptor,
-} from '@claude-code-best/workflow-engine'
 
 // Constants
 export {

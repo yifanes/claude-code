@@ -259,8 +259,7 @@ export function deserializeMessagesWithInterruptDetection(
  * into interrupted_prompt with a synthetic continuation message.
  */
 type InternalInterruptionState =
-  | TurnInterruptionState
-  | { kind: 'interrupted_turn' }
+  TurnInterruptionState | { kind: 'interrupted_turn' }
 
 /**
  * Determines whether the conversation was interrupted mid-turn based on the
@@ -519,22 +518,7 @@ export async function loadConversationForResume(
       // --continue: most recent session, skipping live --bg/daemon sessions
       // that are actively writing their own transcript.
       const logsPromise = loadMessageLogs()
-      let skip = new Set<string>()
-      if (feature('BG_SESSIONS')) {
-        try {
-          const { listAllLiveSessions } = await import('./udsClient.js')
-          const live = await listAllLiveSessions()
-          skip = new Set(
-            live.flatMap(s =>
-              s.kind && s.kind !== 'interactive' && s.sessionId
-                ? [s.sessionId]
-                : [],
-            ),
-          )
-        } catch {
-          // UDS unavailable — treat all sessions as continuable
-        }
-      }
+      const skip = new Set<string>()
       const logs = await logsPromise
       log =
         logs.find(l => {

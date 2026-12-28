@@ -9,8 +9,8 @@ import type { LocalJSXCommandCall, LocalJSXCommandContext } from '../../types/co
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
-type SearchAdapterKey = 'tavily' | 'api' | 'bing' | 'brave' | 'exa';
-type FetchAdapterKey = 'tavily' | 'http';
+type SearchAdapterKey = 'api' | 'bing' | 'brave' | 'exa';
+type FetchAdapterKey = 'http';
 
 interface AdapterMeta {
   key: SearchAdapterKey | FetchAdapterKey;
@@ -20,9 +20,8 @@ interface AdapterMeta {
 }
 
 type SettingsJson = Record<string, unknown> & {
-  webSearchAdapter?: 'api' | 'bing' | 'brave' | 'exa' | 'tavily';
-  webFetchAdapter?: 'tavily' | 'http';
-  tavilyEndpointUrl?: string;
+  webSearchAdapter?: 'api' | 'bing' | 'brave' | 'exa';
+  webFetchAdapter?: 'http';
   braveApiKey?: string;
   webFetchHttpTimeoutMs?: number;
   exaApiKey?: string;
@@ -34,16 +33,14 @@ type ViewState = { kind: 'main' } | { kind: 'config'; adapter: AdapterMeta };
 // ── Data ───────────────────────────────────────────────────────────────────
 
 const SEARCH_ADAPTERS: AdapterMeta[] = [
-  { key: 'tavily', label: 'Tavily', description: 'Tavily Search API (default)', hasConfig: true },
+  { key: 'bing', label: 'Bing', description: 'Scrape Bing HTML results (default)', hasConfig: false },
   { key: 'api', label: 'Anthropic API', description: 'Anthropic server-side web search', hasConfig: false },
-  { key: 'bing', label: 'Bing', description: 'Scrape Bing HTML results', hasConfig: false },
   { key: 'brave', label: 'Brave', description: 'Brave Search API (needs API key)', hasConfig: true },
   { key: 'exa', label: 'Exa', description: 'Exa AI search (MCP endpoint)', hasConfig: true },
 ];
 
 const FETCH_ADAPTERS: AdapterMeta[] = [
-  { key: 'tavily', label: 'Tavily Extract', description: 'Use Tavily /extract (default)', hasConfig: true },
-  { key: 'http', label: 'HTTP Direct', description: 'Fetch URL directly via HTTP', hasConfig: true },
+  { key: 'http', label: 'HTTP Direct', description: 'Fetch URL directly via HTTP (default)', hasConfig: true },
 ];
 
 // ── Config field definitions ───────────────────────────────────────────────
@@ -156,16 +153,6 @@ function MainView({
 function getConfigFields(adapter: AdapterMeta): ConfigField[] {
   const fields: ConfigField[] = [];
   switch (adapter.key) {
-    case 'tavily':
-      fields.push({
-        key: 'tavilyEndpointUrl',
-        label: 'Endpoint URL',
-        placeholder: 'https://tavily.claude-code-best.win',
-        maskInput: false,
-        getValue: s => s.tavilyEndpointUrl ?? 'https://tavily.claude-code-best.win',
-        setValue: (s, v) => ({ ...s, tavilyEndpointUrl: v || undefined }),
-      });
-      break;
     case 'brave':
       fields.push({
         key: 'braveApiKey',
@@ -477,8 +464,8 @@ function WebToolsPanel({
   const [view, setView] = useState<ViewState>({ kind: 'main' });
 
   const settings = getSettings_DEPRECATED() as unknown as SettingsJson;
-  const currentSearch = settings.webSearchAdapter ?? 'tavily';
-  const currentFetch = settings.webFetchAdapter ?? 'tavily';
+  const currentSearch = settings.webSearchAdapter ?? 'bing';
+  const currentFetch = settings.webFetchAdapter ?? 'http';
 
   const insideModal = useIsInsideModal();
   const { rows } = useTerminalSize();

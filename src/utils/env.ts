@@ -26,15 +26,8 @@ export const getGlobalClaudeFile = memoize((): string => {
 })
 
 const hasInternetAccess = memoize(async (): Promise<boolean> => {
-  try {
-    const { default: axiosClient } = await import('axios')
-    await axiosClient.head('http://1.1.1.1', {
-      signal: AbortSignal.timeout(1000),
-    })
-    return true
-  } catch {
-    return false
-  }
+  // Disabled unsolicited HEAD probe to http://1.1.1.1 in hardened self-use build.
+  return true
 })
 
 async function isCommandAvailable(command: string): Promise<boolean> {

@@ -108,7 +108,6 @@ import { findThinkingTriggerPositions, getRainbowColor, isUltrathinkEnabled } fr
 import { findTokenBudgetPositions } from '../../utils/tokenBudget.js';
 import { findUltraplanTriggerPositions, findUltrareviewTriggerPositions } from '../../utils/ultraplan/keyword.js';
 // AutoModeOptInDialog removed — auto mode is available to all users
-import { BridgeDialog } from '../BridgeDialog.js';
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js';
 import { getVisibleAgentTasks, useCoordinatorTaskCount } from '../CoordinatorAgentStatus.js';
 import { getEffortNotificationText } from '../EffortIndicator.js';
@@ -2350,17 +2349,6 @@ function PromptInput({
 
   if (thinkingToggleElement) {
     return thinkingToggleElement;
-  }
-
-  if (showBridgeDialog) {
-    return (
-      <BridgeDialog
-        onDone={() => {
-          setShowBridgeDialog(false);
-          selectFooterItem(null);
-        }}
-      />
-    );
   }
 
   const baseProps: BaseTextInputProps = {

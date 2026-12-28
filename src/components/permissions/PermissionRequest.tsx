@@ -44,16 +44,6 @@ const ReviewArtifactPermissionRequest = feature('REVIEW_ARTIFACT')
     ).ReviewArtifactPermissionRequest
   : null;
 
-const WorkflowTool = feature('WORKFLOW_SCRIPTS')
-  ? (require('../../workflow/wiring.js') as typeof import('../../workflow/wiring.js')).createWorkflowToolCore()
-  : null;
-
-const WorkflowPermissionRequest = feature('WORKFLOW_SCRIPTS')
-  ? (
-      require('../../workflow/WorkflowPermissionRequest.js') as typeof import('../../workflow/WorkflowPermissionRequest.js')
-    ).WorkflowPermissionRequest
-  : null;
-
 const MonitorTool = feature('MONITOR_TOOL')
   ? (
       require('@claude-code-best/builtin-tools/tools/MonitorTool/MonitorTool.js') as typeof import('@claude-code-best/builtin-tools/tools/MonitorTool/MonitorTool.js')
@@ -96,8 +86,6 @@ function permissionComponentForTool(tool: Tool): React.ComponentType<PermissionR
       return SkillPermissionRequest;
     case AskUserQuestionTool:
       return AskUserQuestionPermissionRequest;
-    case WorkflowTool:
-      return WorkflowPermissionRequest ?? FallbackPermissionRequest;
     case MonitorTool:
       return MonitorPermissionRequest ?? FallbackPermissionRequest;
     case GlobTool:

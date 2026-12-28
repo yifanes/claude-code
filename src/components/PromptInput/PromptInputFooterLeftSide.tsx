@@ -37,8 +37,6 @@ import { Byline, KeyboardShortcutHint } from '@anthropic/ink';
 import { useTerminalSize } from '../../hooks/useTerminalSize.js';
 import { useTasksV2 } from '../../hooks/useTasksV2.js';
 import { formatDuration, formatFileSize } from '../../utils/format.js';
-import { VoiceWarmupHint } from './VoiceIndicator.js';
-import { useVoiceEnabled } from '../../hooks/useVoiceEnabled.js';
 import { useVoiceState } from '../../context/voice.js';
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js';
 import { isXtermJs, useHasSelection, useSelection } from '@anthropic/ink';
@@ -280,12 +278,9 @@ function ModeIndicator({
     proactiveModule?.getNextTickAt ?? NULL,
     NULL,
   );
-  const voiceEnabledRaw = useVoiceEnabled();
-  const voiceEnabled = feature('VOICE_MODE') ? voiceEnabledRaw : false;
-  const voiceStateRaw = useVoiceState(s => s.voiceState);
-  const voiceState = feature('VOICE_MODE') ? voiceStateRaw : ('idle' as const);
-  const voiceWarmingUpRaw = useVoiceState(s => s.voiceWarmingUp);
-  const voiceWarmingUp = feature('VOICE_MODE') ? voiceWarmingUpRaw : false;
+  const voiceEnabled = false;
+  const voiceState = 'idle' as const;
+  const voiceWarmingUp = false;
   const hasSelection = useHasSelection();
   const selGetState = useSelection().getState;
   const hasNextTick = nextTickAt !== null;
@@ -303,31 +298,8 @@ function ModeIndicator({
   const escShortcut = useShortcutDisplay('chat:cancel', 'Chat', 'esc').toLowerCase();
   const todosShortcut = useShortcutDisplay('app:toggleTodos', 'Global', 'ctrl+t');
   const killAgentsShortcut = useShortcutDisplay('chat:killAgents', 'Chat', 'ctrl+x ctrl+k');
-  const voiceKeyShortcutRaw = useShortcutDisplay('voice:pushToTalk', 'Chat', 'Space');
-  const voiceKeyShortcut = feature('VOICE_MODE') ? voiceKeyShortcutRaw : '';
-  // Captured at mount so the hint doesn't flicker mid-session if another
-  // CC instance increments the counter. Incremented once via useEffect the
-  // first time voice is enabled in this session — approximates "hint was
-  // shown" without tracking the exact render-time condition (which depends
-  // on parts/hintParts computed after the early-return hooks boundary).
-  const [voiceHintUnderCapRaw] = useState(
-    () => (getGlobalConfig().voiceFooterHintSeenCount ?? 0) < MAX_VOICE_HINT_SHOWS,
-  );
-  const voiceHintUnderCap = feature('VOICE_MODE') ? voiceHintUnderCapRaw : false;
-  const voiceHintIncrementedRefRaw = useRef(false);
-  const voiceHintIncrementedRef = feature('VOICE_MODE') ? voiceHintIncrementedRefRaw : null;
-  useEffect(() => {
-    if (feature('VOICE_MODE')) {
-      if (!voiceEnabled || !voiceHintUnderCap) return;
-      if (voiceHintIncrementedRef?.current) return;
-      if (voiceHintIncrementedRef) voiceHintIncrementedRef.current = true;
-      const newCount = (getGlobalConfig().voiceFooterHintSeenCount ?? 0) + 1;
-      saveGlobalConfig(prev => {
-        if ((prev.voiceFooterHintSeenCount ?? 0) >= newCount) return prev;
-        return { ...prev, voiceFooterHintSeenCount: newCount };
-      });
-    }
-  }, [voiceEnabled, voiceHintUnderCap]);
+  const voiceKeyShortcut = '';
+  const voiceHintUnderCap = false;
   const isKillAgentsConfirmShowing = useAppState(s => s.notifications.current?.key === 'kill-agents-confirm');
   const rssState = useRssDisplay();
 
@@ -526,9 +498,7 @@ function ModeIndicator({
 
   // Warmup hint takes priority — when the user is actively holding
   // the activation key, show feedback regardless of other hints.
-  if (feature('VOICE_MODE') && voiceEnabled && voiceWarmingUp) {
-    parts.push(<VoiceWarmupHint key="voice-warmup" />);
-  } else if (isFullscreenEnvEnabled() && selectionHintHasContent) {
+  if (isFullscreenEnvEnabled() && selectionHintHasContent) {
     // xterm.js (VS Code/Cursor/Windsurf) force-selection modifier is
     // platform-specific and gated on macOS (SelectionService.shouldForceSelection):
     //   macOS:     altKey && macOptionClickForcesSelection (VS Code default: false)

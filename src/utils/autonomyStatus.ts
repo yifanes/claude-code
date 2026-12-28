@@ -23,7 +23,6 @@ import {
   listRemoteTriggerAuditRecords,
 } from './remoteTriggerAudit.js'
 import { formatWorkflowRunsStatus, listWorkflowRuns } from './workflowRuns.js'
-import { formatPipeRegistryStatus } from './pipeStatus.js'
 import { formatRemoteControlLocalStatus } from './remoteControlStatus.js'
 
 type DeepStatusParams = {
@@ -183,11 +182,11 @@ export async function formatAutonomyDeepStatusSections({
       title: 'Teams',
       content,
     })),
-    formatPipeRegistryStatus().then(content => ({
+    Promise.resolve({
       id: 'pipes' as const,
       title: 'Pipes',
-      content,
-    })),
+      content: 'Pipes disabled.',
+    }),
     formatRuntimeSection().then(content => ({
       id: 'runtime' as const,
       title: 'Runtime',

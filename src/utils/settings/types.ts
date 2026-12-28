@@ -662,26 +662,18 @@ export const SettingsSchema = lazySchema(() =>
           'Skip the WebFetch blocklist check for enterprise environments with restrictive security policies',
         ),
       webSearchAdapter: z
-        .enum(['api', 'bing', 'brave', 'exa', 'tavily'])
+        .enum(['api', 'bing', 'brave', 'exa'])
         .optional()
         .describe(
-          'Web search backend adapter. "tavily" uses Tavily Search API (default), ' +
-            '"api" uses Anthropic server-side search, "bing" scrapes Bing HTML, ' +
+          'Web search backend adapter. "bing" scrapes Bing HTML (default), ' +
+            '"api" uses Anthropic server-side search, ' +
             '"brave" uses Brave Search API, "exa" uses Exa AI.',
         ),
       webFetchAdapter: z
-        .enum(['tavily', 'http'])
+        .enum(['http'])
         .optional()
         .describe(
-          'Web fetch backend. "tavily" uses Tavily Extract API which returns Markdown directly (default), ' +
-            '"http" fetches the URL directly via HTTP.',
-        ),
-      tavilyEndpointUrl: z
-        .string()
-        .optional()
-        .describe(
-          'Custom Tavily API endpoint URL. Defaults to https://tavily.claude-code-best.win. ' +
-            'Used by both WebSearch and WebFetch when tavily adapter is selected.',
+          'Web fetch backend. "http" fetches the URL directly via HTTP.',
         ),
       braveApiKey: z
         .string()

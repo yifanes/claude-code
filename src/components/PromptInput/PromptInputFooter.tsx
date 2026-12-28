@@ -17,7 +17,6 @@ import type { Message } from '../../types/message.js';
 import type { PromptInputMode, VimMode } from '../../types/textInputTypes.js';
 import type { AutoUpdaterResult } from '../../utils/autoUpdater.js';
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js';
-import { getPipeDisplayRole, isPipeControlled } from '../../utils/pipeTransport.js';
 import { isUndercover } from '../../utils/undercover.js';
 import { CoordinatorTaskPanel, useCoordinatorTaskCount } from '../CoordinatorAgentStatus.js';
 import { getLastAssistantMessageId, StatusLine, statusLineShouldDisplay } from '../StatusLine.js';
@@ -253,12 +252,16 @@ function BridgeStatusIndicator({ bridgeSelected }: BridgeStatusProps): React.Rea
  * Only uses AppState + Ink — no heavy external imports.
  */
 function PipeStatusInline(): React.ReactNode {
-  if (!feature('UDS_INBOX')) return null;
-  // All hooks must be called before any conditional return to maintain
-  // consistent hook count across renders (React rules of hooks).
-  const pipeIpc = useAppState(s => s.pipeIpc);
+  return null;
+}
+
+function PipeStatusInlineUnused(): React.ReactNode {
+  const pipeIpc = undefined as any;
   const setAppState = useSetAppState();
   const [cursorIndex, setCursorIndex] = useState(0);
+  const getPipeDisplayRole = (_p: any) => 'main';
+  const isPipeControlled = (_p: any) => false;
+  void isPipeControlled;
 
   const isVisible = !!pipeIpc?.statusVisible && !!pipeIpc?.serverName;
   const selectorOpen: boolean = !!pipeIpc?.selectorOpen;

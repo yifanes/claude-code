@@ -125,10 +125,7 @@ export type ResponseOutput = {
 }
 
 export type SendMessageToolOutput =
-  | MessageOutput
-  | BroadcastOutput
-  | RequestOutput
-  | ResponseOutput
+  MessageOutput | BroadcastOutput | RequestOutput | ResponseOutput
 
 const UDS_INLINE_TOKEN_MARKER = '#token='
 
@@ -845,63 +842,12 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> =
             },
           }
         }
-        if (addr.scheme === 'uds') {
-          const recipient = recipientForDisplay(input.to)
-          /* eslint-disable @typescript-eslint/no-require-imports */
-          const { sendToUdsSocket } =
-            require('src/utils/udsClient.js') as typeof import('src/utils/udsClient.js')
-          /* eslint-enable @typescript-eslint/no-require-imports */
-          try {
-            await sendToUdsSocket(addr.target, input.message)
-            const preview = input.summary || truncate(input.message, 50)
-            return {
-              data: {
-                success: true,
-                message: `”${preview}” → ${recipient}`,
-              },
-            }
-          } catch (e) {
-            return {
-              data: {
-                success: false,
-                message: `Failed to send to ${recipient}: ${errorMessage(e)}`,
-              },
-            }
-          }
-        }
-        if (addr.scheme === 'tcp' && feature('LAN_PIPES')) {
-          const { parseTcpTarget } =
-            require('src/utils/peerAddress.js') as typeof import('src/utils/peerAddress.js')
-          const { PipeClient } =
-            require('src/utils/pipeTransport.js') as typeof import('src/utils/pipeTransport.js')
-          const ep = parseTcpTarget(addr.target)
-          if (!ep) {
-            return {
-              data: {
-                success: false,
-                message: `Invalid TCP target format: ${addr.target}. Expected host:port`,
-              },
-            }
-          }
-          try {
-            const client = new PipeClient(input.to, `send-${process.pid}`, ep)
-            await client.connect(5000)
-            client.send({ type: 'chat', data: input.message })
-            client.disconnect()
-            const preview = input.summary || truncate(input.message, 50)
-            return {
-              data: {
-                success: true,
-                message: `”${preview}” → ${input.to} (TCP ${ep.host}:${ep.port})`,
-              },
-            }
-          } catch (e) {
-            return {
-              data: {
-                success: false,
-                message: `Failed to send via TCP to ${input.to}: ${errorMessage(e)}`,
-              },
-            }
+        if (addr.scheme === 'uds' || addr.scheme === 'tcp') {
+          return {
+            data: {
+              success: false,
+              message: `Cross-session UDS/TCP pipe messaging is disabled in this hardened build.`,
+            },
           }
         }
       }

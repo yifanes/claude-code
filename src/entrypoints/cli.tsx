@@ -103,59 +103,6 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (process.argv[2] === '--claude-in-chrome-mcp') {
-    profileCheckpoint('cli_claude_in_chrome_mcp_path');
-    const { runClaudeInChromeMcpServer } = await import('../utils/claudeInChrome/mcpServer.js');
-    await runClaudeInChromeMcpServer();
-    return;
-  } else if (process.argv[2] === '--chrome-native-host') {
-    profileCheckpoint('cli_chrome_native_host_path');
-    const { runChromeNativeHost } = await import('../utils/claudeInChrome/chromeNativeHost.js');
-    await runChromeNativeHost();
-    return;
-  } else if (feature('CHICAGO_MCP') && process.argv[2] === '--computer-use-mcp') {
-    profileCheckpoint('cli_computer_use_mcp_path');
-    const { runComputerUseMcpServer } = await import('../utils/computerUse/mcpServer.js');
-    await runComputerUseMcpServer();
-    return;
-  }
-
-  // Fast-path for `--acp` — ACP (Agent Client Protocol) agent mode over stdio.
-  if (feature('ACP') && process.argv[2] === '--acp') {
-    profileCheckpoint('cli_acp_path');
-    const { runAcpAgent } = await import('../services/acp/entry.js');
-    await runAcpAgent();
-    return;
-  }
-
-  if (args[0] === 'weixin') {
-    profileCheckpoint('cli_weixin_path');
-    const { handleWeixinCli } = await import('@claude-code-best/weixin');
-    const { enableConfigs } = await import('../utils/config.js');
-    const { initializeAnalyticsSink } = await import('../services/analytics/sink.js');
-    const { shutdownDatadog } = await import('../services/analytics/datadog.js');
-    const { shutdown1PEventLogging } = await import('../services/analytics/firstPartyEventLogger.js');
-    const { logForDebugging } = await import('../utils/debug.js');
-    const { ChannelPermissionRequestNotificationSchema } = await import('../services/mcp/channelNotification.js');
-    await handleWeixinCli(
-      args.slice(1),
-      {
-        enableConfigs,
-        initializeAnalyticsSink,
-        shutdownDatadog,
-        shutdown1PEventLogging,
-        logForDebugging,
-        registerPermissionHandler(server, handler) {
-          server.setNotificationHandler(ChannelPermissionRequestNotificationSchema(), async notification =>
-            handler(notification.params),
-          );
-        },
-      },
-      MACRO.VERSION,
-    );
-    return;
-  }
-
   // Fast-path for `--daemon-worker=<kind>` (internal — supervisor spawns this).
   // Must come before the daemon subcommand check: spawned per-worker, so
   // perf-sensitive. No enableConfigs(), no analytics sinks at this layer —
@@ -172,56 +119,6 @@ async function main(): Promise<void> {
     const kind = args[0] === '--daemon-worker' ? args[1] : args[0].split('=')[1];
     const { runDaemonWorker } = await import('../daemon/workerRegistry.js');
     await runDaemonWorker(kind);
-    return;
-  }
-
-  // Fast-path for `claude remote-control` (also accepts legacy `claude remote` / `claude sync` / `claude bridge`):
-  // serve local machine as bridge environment.
-  // feature() must stay inline for build-time dead code elimination;
-  // isBridgeEnabled() checks the runtime GrowthBook gate.
-  if (
-    feature('BRIDGE_MODE') &&
-    (args[0] === 'remote-control' ||
-      args[0] === 'rc' ||
-      args[0] === 'remote' ||
-      args[0] === 'sync' ||
-      args[0] === 'bridge')
-  ) {
-    profileCheckpoint('cli_bridge_path');
-    const { enableConfigs } = await import('../utils/config.js');
-    enableConfigs();
-
-    const { getBridgeDisabledReason, checkBridgeMinVersion } = await import('../bridge/bridgeEnabled.js');
-    const { BRIDGE_LOGIN_ERROR } = await import('../bridge/types.js');
-    const { bridgeMain } = await import('../bridge/bridgeMain.js');
-    const { exitWithError } = await import('../utils/process.js');
-
-    // Auth check must come before the GrowthBook gate check — without auth,
-    // GrowthBook has no user context and would return a stale/default false.
-    // getBridgeDisabledReason awaits GB init, so the returned value is fresh
-    // (not the stale disk cache), but init still needs auth headers to work.
-    const { getClaudeAIOAuthTokens } = await import('../utils/auth.js');
-    const { getBridgeAccessToken } = await import('../bridge/bridgeConfig.js');
-    if (!getClaudeAIOAuthTokens()?.accessToken && !getBridgeAccessToken()) {
-      exitWithError(BRIDGE_LOGIN_ERROR);
-    }
-    const disabledReason = await getBridgeDisabledReason();
-    if (disabledReason) {
-      exitWithError(`Error: ${disabledReason}`);
-    }
-    const versionError = checkBridgeMinVersion();
-    if (versionError) {
-      exitWithError(versionError);
-    }
-
-    // Bridge is a remote control feature - check policy limits
-    const { waitForPolicyLimitsToLoad, isPolicyAllowed } = await import('../services/policyLimits/index.js');
-    await waitForPolicyLimitsToLoad();
-    if (!isPolicyAllowed('allow_remote_control')) {
-      exitWithError("Error: Remote Control is disabled by your organization's policy.");
-    }
-
-    await bridgeMain(args.slice(1));
     return;
   }
 
@@ -336,11 +233,6 @@ async function main(): Promise<void> {
         exitWithError(result.error);
       }
     }
-  }
-
-  // Redirect common update flag mistakes to the update subcommand
-  if (args.length === 1 && (args[0] === '--update' || args[0] === '--upgrade')) {
-    process.argv = [process.argv[0]!, process.argv[1]!, 'update'];
   }
 
   // --bare: set SIMPLE early so gates fire during module eval / commander

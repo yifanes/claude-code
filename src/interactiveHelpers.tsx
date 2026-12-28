@@ -289,12 +289,6 @@ export async function showSetupScreens(
     ));
   }
 
-  // Show Chrome onboarding for first-time Claude in Chrome users
-  if (claudeInChrome && !getGlobalConfig().hasCompletedClaudeInChromeOnboarding) {
-    const { ClaudeInChromeOnboarding } = await import('./components/ClaudeInChromeOnboarding.js');
-    await showSetupDialog(root, done => <ClaudeInChromeOnboarding onDone={done} />);
-  }
-
   return onboardingShown;
 }
 

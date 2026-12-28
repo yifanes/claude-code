@@ -178,15 +178,6 @@ import {
 } from '@claude-code-best/builtin-tools/tools/AgentTool/loadAgentsDir.js';
 import type { LogOption } from './types/logs.js';
 import type { Message as MessageType } from './types/message.js';
-import {
-  CLAUDE_IN_CHROME_SKILL_HINT,
-  CLAUDE_IN_CHROME_SKILL_HINT_WITH_WEBBROWSER,
-} from './utils/claudeInChrome/prompt.js';
-import {
-  setupClaudeInChrome,
-  shouldAutoEnableClaudeInChrome,
-  shouldEnableClaudeInChrome,
-} from './utils/claudeInChrome/setup.js';
 import { getContextWindowForModel } from './utils/context.js';
 import { loadConversationForResume } from './utils/conversationRecovery.js';
 import { buildDeepLinkBanner } from './utils/deepLink/banner.js';
@@ -268,7 +259,6 @@ import { excludeCommandsByServer, excludeResourcesByServer } from 'src/services/
 import { isXaaEnabled } from 'src/services/mcp/xaaIdpLogin.js';
 import { getRelevantTips } from 'src/services/tips/tipRegistry.js';
 import { logContextMetrics } from 'src/utils/api.js';
-import { CLAUDE_IN_CHROME_MCP_SERVER_NAME, isClaudeInChromeMCPServer } from 'src/utils/claudeInChrome/common.js';
 import { registerCleanup } from 'src/utils/cleanupRegistry.js';
 import { eagerParseCliFlag } from 'src/utils/cliArgs.js';
 import { createEmptyAttributionState } from 'src/utils/commitAttribution.js';
@@ -1940,17 +1930,8 @@ async function run(): Promise<CommanderCommand> {
             .filter(([, config]) => config.type !== 'sdk')
             .map(([name]) => name);
 
-          let reservedNameError: string | null = null;
-          if (nonSdkConfigNames.some(isClaudeInChromeMCPServer)) {
-            reservedNameError = `Invalid MCP configuration: "${CLAUDE_IN_CHROME_MCP_SERVER_NAME}" is a reserved MCP name.`;
-          } else if (feature('CHICAGO_MCP')) {
-            const { isComputerUseMCPServer, COMPUTER_USE_MCP_SERVER_NAME } = await import(
-              'src/utils/computerUse/common.js'
-            );
-            if (nonSdkConfigNames.some(isComputerUseMCPServer)) {
-              reservedNameError = `Invalid MCP configuration: "${COMPUTER_USE_MCP_SERVER_NAME}" is a reserved MCP name.`;
-            }
-          }
+          // Reserved MCP names for Chrome/ComputerUse removed in hardened build.
+          const reservedNameError: string | null = null;
           if (reservedNameError) {
             // stderr+exit(1) — a throw here becomes a silent unhandled
             // rejection in stream-json mode (void main() in cli.tsx).
@@ -1986,63 +1967,7 @@ async function run(): Promise<CommanderCommand> {
         }
       }
 
-      // Extract Claude in Chrome option and enforce claude.ai subscriber check (unless user is ant)
-      const chromeOpts = options as { chrome?: boolean };
-      // Store the explicit CLI flag so teammates can inherit it
-      setChromeFlagOverride(chromeOpts.chrome);
-      const enableClaudeInChrome =
-        shouldEnableClaudeInChrome(chromeOpts.chrome) && (process.env.USER_TYPE === 'ant' || isClaudeAISubscriber());
-      const autoEnableClaudeInChrome = !enableClaudeInChrome && shouldAutoEnableClaudeInChrome();
-
-      if (enableClaudeInChrome) {
-        const platform = getPlatform();
-        try {
-          logEvent('tengu_claude_in_chrome_setup', {
-            platform: platform as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          });
-
-          const {
-            mcpConfig: chromeMcpConfig,
-            allowedTools: chromeMcpTools,
-            systemPrompt: chromeSystemPrompt,
-          } = setupClaudeInChrome();
-          dynamicMcpConfig = {
-            ...dynamicMcpConfig,
-            ...chromeMcpConfig,
-          };
-          allowedTools.push(...chromeMcpTools);
-          if (chromeSystemPrompt) {
-            appendSystemPrompt = appendSystemPrompt
-              ? `${chromeSystemPrompt}\n\n${appendSystemPrompt}`
-              : chromeSystemPrompt;
-          }
-        } catch (error) {
-          logEvent('tengu_claude_in_chrome_setup_failed', {
-            platform: platform as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          });
-          logForDebugging(`[Claude in Chrome] Error: ${error}`);
-          logError(error);
-          console.error(`Error: Failed to run with Claude in Chrome.`);
-          process.exit(1);
-        }
-      } else if (autoEnableClaudeInChrome) {
-        try {
-          const { mcpConfig: chromeMcpConfig } = setupClaudeInChrome();
-          dynamicMcpConfig = {
-            ...dynamicMcpConfig,
-            ...chromeMcpConfig,
-          };
-
-          const hint =
-            feature('WEB_BROWSER_TOOL') && typeof Bun !== 'undefined' && 'WebView' in Bun
-              ? CLAUDE_IN_CHROME_SKILL_HINT_WITH_WEBBROWSER
-              : CLAUDE_IN_CHROME_SKILL_HINT;
-          appendSystemPrompt = appendSystemPrompt ? `${appendSystemPrompt}\n\n${hint}` : hint;
-        } catch (error) {
-          // Silently skip any errors for the auto-enable
-          logForDebugging(`[Claude in Chrome] Error (auto-enable): ${error}`);
-        }
-      }
+      const enableClaudeInChrome = false;
 
       // Extract strict MCP config flag
       const strictMcpConfig = options.strictMcpConfig || false;
@@ -2063,34 +1988,6 @@ async function run(): Promise<CommanderCommand> {
             chalk.red('You cannot dynamically configure MCP servers when an enterprise MCP config is present'),
           );
           process.exit(1);
-        }
-      }
-
-      // chicago MCP: guarded Computer Use (app allowlist + frontmost gate +
-      // SCContentFilter screenshots). Ant-only, GrowthBook-gated — failures
-      // are silent (this is dogfooding). Platform + interactive checks inline
-      // so non-macOS / print-mode ants skip the heavy @ant/computer-use-mcp
-      // import entirely. gates.js is light (type-only package import).
-      //
-      // Placed AFTER the enterprise-MCP-config check: that check rejects any
-      // dynamicMcpConfig entry with `type !== 'sdk'`, and our config is
-      // `type: 'stdio'`. An enterprise-config ant with the GB gate on would
-      // otherwise process.exit(1). Chrome has the same latent issue but has
-      // shipped without incident; chicago places itself correctly.
-      if (feature('CHICAGO_MCP') && getPlatform() !== 'unknown' && !getIsNonInteractiveSession()) {
-        try {
-          const { getChicagoEnabled } = await import('src/utils/computerUse/gates.js');
-          if (getChicagoEnabled()) {
-            const { setupComputerUseMCP } = await import('src/utils/computerUse/setup.js');
-            const { mcpConfig, allowedTools: cuTools } = setupComputerUseMCP();
-            dynamicMcpConfig = {
-              ...dynamicMcpConfig,
-              ...mcpConfig,
-            };
-            allowedTools.push(...cuTools);
-          }
-        } catch (error) {
-          logForDebugging(`[Computer Use MCP] Setup failed: ${errorMessage(error)}`);
         }
       }
 
@@ -5193,27 +5090,6 @@ async function run(): Promise<CommanderCommand> {
       });
   }
 
-  // Remote Control command — connect local environment to claude.ai/code.
-  // The actual command is intercepted by the fast-path in cli.tsx before
-  // Commander.js runs, so this registration exists only for help output.
-  // Always hidden: isBridgeEnabled() at this point (before enableConfigs)
-  // would throw inside isClaudeAISubscriber → getGlobalConfig and return
-  // false via the try/catch — but not before paying ~65ms of side effects
-  // (25ms settings Zod parse + 40ms sync `security` keychain subprocess).
-  // The dynamic visibility never worked; the command was always hidden.
-  if (feature('BRIDGE_MODE')) {
-    program
-      .command('remote-control', { hidden: true })
-      .alias('rc')
-      .description('Connect your local environment for remote-control sessions via claude.ai/code')
-      .action(async () => {
-        // Unreachable — cli.tsx fast-path handles this command before main.tsx loads.
-        // If somehow reached, delegate to bridgeMain.
-        const { bridgeMain } = await import('./bridge/bridgeMain.js');
-        await bridgeMain(process.argv.slice(3));
-      });
-  }
-
   if (feature('KAIROS')) {
     program
       .command('assistant [sessionId]')
@@ -5298,15 +5174,6 @@ async function run(): Promise<CommanderCommand> {
     .action(async (target: string | undefined, options: { force?: boolean }) => {
       const { installHandler } = await import('./cli/handlers/util.js');
       await installHandler(target, options);
-    });
-
-  // claude update — update ccb to the latest version via npm or bun
-  program
-    .command('update')
-    .description('Update claude-code-best (ccb) to the latest version')
-    .action(async () => {
-      const { updateCCB } = await import('./cli/updateCCB.js');
-      await updateCCB();
     });
 
   // ant-only commands

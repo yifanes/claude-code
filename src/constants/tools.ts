@@ -32,7 +32,6 @@ import { TEAM_DELETE_TOOL_NAME } from '@claude-code-best/builtin-tools/tools/Tea
 import { EXECUTE_TOOL_NAME } from '@claude-code-best/builtin-tools/tools/ExecuteTool/constants.js'
 import { ENTER_WORKTREE_TOOL_NAME } from '@claude-code-best/builtin-tools/tools/EnterWorktreeTool/constants.js'
 import { EXIT_WORKTREE_TOOL_NAME } from '@claude-code-best/builtin-tools/tools/ExitWorktreeTool/constants.js'
-import { WORKFLOW_TOOL_NAME } from '@claude-code-best/workflow-engine'
 import {
   CRON_CREATE_TOOL_NAME,
   CRON_DELETE_TOOL_NAME,
@@ -49,8 +48,6 @@ export const ALL_AGENT_DISALLOWED_TOOLS = new Set([
   ...(process.env.USER_TYPE === 'ant' ? [] : [AGENT_TOOL_NAME]),
   ASK_USER_QUESTION_TOOL_NAME,
   TASK_STOP_TOOL_NAME,
-  // Prevent recursive workflow execution inside subagents.
-  ...(feature('WORKFLOW_SCRIPTS') ? [WORKFLOW_TOOL_NAME] : []),
   // LOCAL-WIRING PR-1: keep local-memory recall on the main thread only.
   // Cross-session user notes shouldn't be siphoned by spawned subagents.
   // Layer 2 of the gate (fork path useExactTools) is enforced separately
@@ -165,11 +162,6 @@ export const CORE_TOOLS = new Set([
   LSP_TOOL_NAME, // 'LSP'
   // Skills
   SKILL_TOOL_NAME, // 'Skill'
-  // Workflow orchestration — first-class primitive /ultracode directs the
-  // model to call directly. Kept core (not deferred) so it's always visible
-  // and callable without a SearchExtraTools round-trip. Registration itself
-  // is still feature-gated (feature('WORKFLOW_SCRIPTS')) in tools.ts.
-  WORKFLOW_TOOL_NAME, // 'Workflow'
   // Scheduling & monitoring
   SLEEP_TOOL_NAME, // 'Sleep'
   // Tool discovery (always loaded)
