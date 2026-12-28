@@ -83,29 +83,6 @@ describe('getDenyRuleForAgent', () => {
   })
 })
 
-describe('Langfuse trace propagation', () => {
-  test('subagent context preserves parent trace for nested side queries', () => {
-    const parentTrace = { id: 'parent-trace' } as never
-    const parentContext = {
-      ...getEmptyToolPermissionContext(),
-      messages: [],
-      abortController: new AbortController(),
-      readFileState: createFileStateCacheWithSizeLimit(1),
-      getAppState: () => ({
-        toolPermissionContext: getEmptyToolPermissionContext(),
-      }),
-      setAppState: () => {},
-      updateFileHistoryState: () => {},
-      updateAttributionState: () => {},
-      setInProgressToolUseIDs: () => {},
-      setResponseLength: () => {},
-      langfuseTrace: parentTrace,
-    } as never
-    const subagentContext = createSubagentContext(parentContext)
-    expect(subagentContext.langfuseRootTrace).toBe(parentTrace)
-  })
-})
-
 describe('filterDeniedAgents', () => {
   test('returns all agents when no deny rules', () => {
     const ctx = makeContext({})

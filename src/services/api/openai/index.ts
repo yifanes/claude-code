@@ -53,12 +53,6 @@ import {
   resolveOpenAIMaxTokens,
   buildOpenAIRequestBody,
 } from './requestBody.js'
-import { recordLLMObservation } from '../../../services/langfuse/tracing.js'
-import {
-  convertMessagesToLangfuse,
-  convertOutputToLangfuse,
-  convertToolsToLangfuse,
-} from '../../../services/langfuse/convert.js'
 export {
   isOpenAIThinkingEnabled,
   resolveOpenAIMaxTokens,
@@ -583,25 +577,6 @@ export async function* queryModelOpenAI(
         ...(event.type === 'message_start' ? { ttftMs } : undefined),
       } as StreamEvent
     }
-
-    // Record LLM observation in Langfuse (no-op if not configured)
-    recordLLMObservation(options.langfuseTrace ?? null, {
-      model: openaiModel,
-      provider: 'openai',
-      input: convertMessagesToLangfuse(openaiMessages),
-      output: convertOutputToLangfuse(collectedMessages),
-      usage: {
-        input_tokens: usage.input_tokens,
-        output_tokens: usage.output_tokens,
-        cache_creation_input_tokens: usage.cache_creation_input_tokens,
-        cache_read_input_tokens: usage.cache_read_input_tokens,
-      },
-      startTime: new Date(start),
-      endTime: new Date(),
-      completionStartTime: ttftMs > 0 ? new Date(start + ttftMs) : undefined,
-      tools: convertToolsToLangfuse(toolSchemas as unknown[]),
-      ...(enableThinking && { thinking: { type: 'enabled' } }),
-    })
 
     // Safety: if stream ended without message_stop, assemble and yield whatever we have
     if (partialMessage) {

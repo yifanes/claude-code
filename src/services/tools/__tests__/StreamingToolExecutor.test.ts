@@ -120,10 +120,8 @@ describe('StreamingToolExecutor.discard()', () => {
     const internals = executor as unknown as {
       tools: unknown[]
       progressAvailableResolve?: () => void
-      turnSpan: unknown
     }
     expect(internals.tools).toHaveLength(0)
     expect(internals.progressAvailableResolve).toBeUndefined()
-    expect(internals.turnSpan).toBeNull()
   })
 })

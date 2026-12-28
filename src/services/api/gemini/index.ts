@@ -29,12 +29,6 @@ import {
   withThirdPartyRetry,
 } from '../thirdPartyRetry.js'
 import type { Options } from '../claude.js'
-import { recordLLMObservation } from '../../../services/langfuse/tracing.js'
-import {
-  convertMessagesToLangfuse,
-  convertOutputToLangfuse,
-  convertToolsToLangfuse,
-} from '../../../services/langfuse/convert.js'
 import { streamGeminiGenerateContent } from './client.js'
 import {
   anthropicMessagesToGemini,
@@ -325,33 +319,6 @@ export async function* queryModelGemini(
         ...(event.type === 'message_start' ? { ttftMs } : undefined),
       } as StreamEvent
     }
-
-    // Record LLM observation in Langfuse (no-op if not configured)
-    recordLLMObservation(options.langfuseTrace ?? null, {
-      model: geminiModel,
-      provider: 'gemini',
-      input: convertMessagesToLangfuse(messagesForAPI, systemPrompt),
-      output: convertOutputToLangfuse(collectedMessages),
-      usage: {
-        input_tokens: usage.input_tokens,
-        output_tokens: usage.output_tokens,
-        cache_creation_input_tokens: usage.cache_creation_input_tokens,
-        cache_read_input_tokens: usage.cache_read_input_tokens,
-      },
-      startTime: new Date(start),
-      endTime: new Date(),
-      completionStartTime: ttftMs > 0 ? new Date(start + ttftMs) : undefined,
-      tools: convertToolsToLangfuse(toolSchemas as unknown[]),
-      thinking:
-        thinkingConfig.type !== 'disabled'
-          ? {
-              type: thinkingConfig.type,
-              ...(thinkingConfig.type === 'enabled' && {
-                budgetTokens: thinkingConfig.budgetTokens,
-              }),
-            }
-          : undefined,
-    })
   } catch (error) {
     if (isAbortLikeError(error, signal)) {
       throw error
