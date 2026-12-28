@@ -1,11 +1,8 @@
 import { profileCheckpoint } from '../utils/startupProfiler.js'
 import '../bootstrap/state.js'
 import '../utils/config.js'
-import type { Attributes, MetricOptions } from '@opentelemetry/api'
 import memoize from 'lodash-es/memoize.js'
 import { getIsNonInteractiveSession } from 'src/bootstrap/state.js'
-import type { AttributedCounter } from '../bootstrap/state.js'
-import { getSessionCounter, setMeter } from '../bootstrap/state.js'
 import { shutdownLspServerManager } from '../services/lsp/manager.js'
 import { populateOAuthAccountInfoIfNeeded } from '../services/oauth/client.js'
 import { preconnectAnthropicApi } from '../utils/apiPreconnect.js'
@@ -22,7 +19,7 @@ import { detectCurrentRepository } from '../utils/detectRepository.js'
 import { logForDiagnosticsNoPII } from '../utils/diagLogs.js'
 import { initJetBrainsDetection } from '../utils/envDynamic.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
-import { ConfigParseError, errorMessage } from '../utils/errors.js'
+import { ConfigParseError } from '../utils/errors.js'
 // showInvalidConfigDialog is dynamically imported in the error path to avoid loading React at init
 import {
   gracefulShutdownSync,
@@ -37,22 +34,11 @@ import {
   ensureScratchpadDir,
   isScratchpadEnabled,
 } from '../utils/permissions/filesystem.js'
-// initializeTelemetry is loaded lazily via import() in setMeterState() to defer
-// ~400KB of OpenTelemetry + protobuf modules until telemetry is actually initialized.
-// gRPC exporters (~700KB via @grpc/grpc-js) are further lazy-loaded within instrumentation.ts.
 import { configureGlobalAgents } from '../utils/proxy.js'
-import { isTelemetryDisabled } from '../utils/privacyLevel.js'
-import { isBetaTracingEnabled } from '../utils/telemetry/betaSessionTracing.js'
-import { getTelemetryAttributes } from '../utils/telemetryAttributes.js'
 import { setShellIfWindows } from '../utils/windowsPaths.js'
 import { initSentry } from '../utils/sentry.js'
 import { initUser } from '../utils/user.js'
 import { setThemeConfigCallbacks } from '@anthropic/ink'
-
-// initialize1PEventLogging is dynamically imported to defer OpenTelemetry sdk-logs/resources
-
-// Track if telemetry has been initialized to prevent double initialization
-let telemetryInitialized = false
 
 export const init = memoize(async (): Promise<void> => {
   const initStartTime = Date.now()
@@ -92,8 +78,7 @@ export const init = memoize(async (): Promise<void> => {
     setupGracefulShutdown()
     profileCheckpoint('init_after_graceful_shutdown')
 
-    // Telemetry, GrowthBook, remote managed settings, policy limits, and
-    // pre-trust background balance polling are disabled in this hardened build.
+    // Telemetry and remote managed settings are permanently disabled in this build.
     profileCheckpoint('init_after_1p_event_logging')
     profileCheckpoint('init_after_balance_polling')
 
@@ -232,84 +217,7 @@ export const init = memoize(async (): Promise<void> => {
 })
 
 /**
- * Initialize telemetry after trust has been granted.
- * Initializes telemetry if enabled. This build has telemetry permanently
- * disabled, so this is a no-op that only marks the flag.
- * This should only be called once, after the trust dialog has been accepted.
+ * Telemetry is permanently disabled in this build; kept as a no-op so the
+ * post-trust call sites (main.tsx, interactiveHelpers.tsx) stay unchanged.
  */
-export function initializeTelemetryAfterTrust(): void {
-  if (isTelemetryDisabled()) {
-    telemetryInitialized = true
-    return
-  }
-  void doInitializeTelemetry().catch(error => {
-    logForDebugging(
-      `[3P telemetry] Telemetry init failed: ${errorMessage(error)}`,
-      { level: 'error' },
-    )
-  })
-}
-
-async function doInitializeTelemetry(): Promise<void> {
-  if (telemetryInitialized || isTelemetryDisabled()) {
-    telemetryInitialized = true
-    return
-  }
-
-  // Skip entire OTel initialization when telemetry is not enabled.
-  // Prevents PerformanceMeasure accumulation in long-running sessions.
-  if (!isEnvTruthy(process.env.CLAUDE_CODE_ENABLE_TELEMETRY)) {
-    telemetryInitialized = true
-    logForDebugging(
-      '[3P telemetry] Skipped — CLAUDE_CODE_ENABLE_TELEMETRY not set',
-    )
-    return
-  }
-
-  // Set flag before init to prevent double initialization
-  telemetryInitialized = true
-  try {
-    await setMeterState()
-  } catch (error) {
-    // Reset flag on failure so subsequent calls can retry
-    telemetryInitialized = false
-    throw error
-  }
-}
-
-async function setMeterState(): Promise<void> {
-  // Lazy-load instrumentation to defer ~400KB of OpenTelemetry + protobuf
-  const { initializeTelemetry } = await import(
-    '../utils/telemetry/instrumentation.js'
-  )
-  // Initialize customer OTLP telemetry (metrics, logs, traces)
-  const meter = await initializeTelemetry()
-  if (meter) {
-    // Create factory function for attributed counters
-    const createAttributedCounter = (
-      name: string,
-      options: MetricOptions,
-    ): AttributedCounter => {
-      const counter = meter?.createCounter(name, options)
-
-      return {
-        add(value: number, additionalAttributes: Attributes = {}) {
-          // Always fetch fresh telemetry attributes to ensure they're up to date
-          const currentAttributes = getTelemetryAttributes()
-          const mergedAttributes = {
-            ...currentAttributes,
-            ...additionalAttributes,
-          }
-          counter?.add(value, mergedAttributes)
-        },
-      }
-    }
-
-    setMeter(meter, createAttributedCounter)
-
-    // Increment session counter here because the startup telemetry path
-    // runs before this async initialization completes, so the counter
-    // would be null there.
-    getSessionCounter()?.add(1)
-  }
-}
+export function initializeTelemetryAfterTrust(): void {}

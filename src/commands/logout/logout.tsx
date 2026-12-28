@@ -3,7 +3,6 @@ import { clearTrustedDeviceTokenCache } from '../../bridge/trustedDevice.js';
 import { Text } from '@anthropic/ink';
 import { refreshGrowthBookAfterAuthChange } from '../../services/analytics/growthbook.js';
 import { getGroveNoticeConfig, getGroveSettings } from '../../services/api/grove.js';
-// flushTelemetry is loaded lazily to avoid pulling in ~1.1MB of OpenTelemetry at startup
 import { removeChatGPTAuth } from '../../services/api/openai/chatgptAuth.js';
 import { getClaudeAIOAuthTokens, removeApiKey } from '../../utils/auth.js';
 import { clearBetasCaches } from '../../utils/betas.js';
@@ -15,10 +14,6 @@ import { clearToolSchemaCache } from '../../utils/toolSchemaCache.js';
 import { resetUserCache } from '../../utils/user.js';
 
 export async function performLogout({ clearOnboarding = false }): Promise<void> {
-  // Flush telemetry BEFORE clearing credentials to prevent org data leakage
-  const { flushTelemetry } = await import('../../utils/telemetry/instrumentation.js');
-  await flushTelemetry();
-
   await removeApiKey();
   await removeChatGPTAuth();
   clearChatGPTSettingsAuthMode();

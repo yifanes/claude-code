@@ -32,7 +32,6 @@ import { handleCoordinatorPermission } from './toolPermission/handlers/coordinat
 import { handleInteractivePermission } from './toolPermission/handlers/interactiveHandler.js';
 import { handleSwarmWorkerPermission } from './toolPermission/handlers/swarmWorkerHandler.js';
 import { createPermissionContext, createPermissionQueueOps } from './toolPermission/PermissionContext.js';
-import { logPermissionDecision } from './toolPermission/permissionLogging.js';
 
 export type CanUseToolFn<Input extends Record<string, unknown> = Record<string, unknown>> = (
   tool: ToolType,
@@ -115,16 +114,6 @@ function useCanUseTool(
             // Does not have permissions to use tool, check the behavior
             switch (result.behavior) {
               case 'deny': {
-                logPermissionDecision(
-                  {
-                    tool,
-                    input,
-                    toolUseContext,
-                    messageId: ctx.messageId!,
-                    toolUseID,
-                  },
-                  { decision: 'reject', source: 'config' },
-                );
                 if (
                   feature('TRANSCRIPT_CLASSIFIER') &&
                   result.decisionReason?.type === 'classifier' &&

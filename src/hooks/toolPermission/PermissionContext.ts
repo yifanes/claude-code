@@ -37,10 +37,6 @@ import {
   supportsPersistence,
 } from '../../utils/permissions/PermissionUpdate.js'
 import type { PermissionUpdate } from '../../utils/permissions/PermissionUpdateSchema.js'
-import {
-  logPermissionDecision,
-  type PermissionDecisionArgs,
-} from './permissionLogging.js'
 
 type PermissionApprovalSource =
   | { type: 'hook'; permanent?: boolean }
@@ -51,6 +47,11 @@ type PermissionRejectionSource =
   | { type: 'hook' }
   | { type: 'user_abort' }
   | { type: 'user_reject'; hasFeedback: boolean }
+
+// Discriminated union: 'accept' pairs with approval sources, 'reject' with rejection sources
+type PermissionDecisionArgs =
+  | { decision: 'accept'; source: PermissionApprovalSource | 'config' }
+  | { decision: 'reject'; source: PermissionRejectionSource | 'config' }
 
 // Generic interface for permission queue operations, decoupled from React.
 // In the REPL, these are backed by React state.
@@ -111,23 +112,13 @@ function createPermissionContext(
     messageId,
     toolUseID,
     logDecision(
-      args: PermissionDecisionArgs,
-      opts?: {
+      _args: PermissionDecisionArgs,
+      _opts?: {
         input?: Record<string, unknown>
         permissionPromptStartTimeMs?: number
       },
     ) {
-      logPermissionDecision(
-        {
-          tool,
-          input: opts?.input ?? input,
-          toolUseContext,
-          messageId,
-          toolUseID,
-        },
-        args,
-        opts?.permissionPromptStartTimeMs,
-      )
+      // Permission-decision telemetry was removed with the OTEL layer.
     },
     logCancelled() {
       logEvent('tengu_tool_use_cancelled', {
@@ -199,11 +190,6 @@ function createPermissionContext(
                 setClassifierApproval(toolUseID, matchedRule)
               }
             }
-            logPermissionDecision(
-              { tool, input, toolUseContext, messageId, toolUseID },
-              { decision: 'accept', source: { type: 'classifier' } },
-              undefined,
-            )
             return {
               behavior: 'allow' as const,
               updatedInput: updatedInput ?? input,
@@ -383,6 +369,7 @@ export { createPermissionContext, createPermissionQueueOps, createResolveOnce }
 export type {
   PermissionContext,
   PermissionApprovalSource,
+  PermissionDecisionArgs,
   PermissionQueueOps,
   PermissionRejectionSource,
   ResolveOnce,

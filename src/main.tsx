@@ -221,8 +221,6 @@ import {
 import { resetSettingsCache } from './utils/settings/settingsCache.js';
 import type { ValidationError } from './utils/settings/validation.js';
 import { DEFAULT_TASKS_MODE_TASK_LIST_ID, TASK_STATUSES } from './utils/tasks.js';
-import { logPluginLoadErrors, logPluginsEnabledForSession } from './utils/telemetry/pluginTelemetry.js';
-import { logSkillsLoaded } from './utils/telemetry/skillLoadedEvent.js';
 import { generateTempFilePath } from './utils/tempfile.js';
 import { validateUuid } from './utils/uuid.js';
 // Plugin startup checks are now handled non-blockingly in REPL.tsx
@@ -341,21 +339,6 @@ profileCheckpoint('main_tsx_imports_loaded');
  * This is called after init() completes to ensure settings are loaded
  * and environment variables are applied before model resolution.
  */
-function logManagedSettings(): void {
-  try {
-    const policySettings = getSettingsForSource('policySettings');
-    if (policySettings) {
-      const allKeys = getManagedSettingsKeysForLogging(policySettings);
-      logEvent('tengu_managed_settings_loaded', {
-        keyCount: allKeys.length,
-        keys: allKeys.join(',') as unknown as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      });
-    }
-  } catch {
-    // Silently ignore errors - this is just for analytics
-  }
-}
-
 // Check if running in debug/inspection mode
 function _isBeingDebugged() {
   const isBun = isRunningWithBun();
@@ -388,24 +371,6 @@ function _isBeingDebugged() {
     // Ignore error and fall back to argument detection
     return hasInspectArg || hasInspectEnv;
   }
-}
-
-/**
- * Per-session skill/plugin telemetry. Called from both the interactive path
- * and the headless -p path (before runHeadless) — both go through
- * main.tsx but branch before the interactive startup path, so it needs two
- * call sites here rather than one here + one in QueryEngine.
- */
-function logSessionTelemetry(): void {
-  const model = parseUserSpecifiedModel(getInitialMainLoopModel() ?? getDefaultMainLoopModel());
-  void logSkillsLoaded(getCwd(), getContextWindowForModel(model, getSdkBetas()));
-  void loadAllPluginsCacheOnly()
-    .then(({ enabled, errors }) => {
-      const managedNames = getManagedPluginNames();
-      logPluginsEnabledForSession(enabled, managedNames, getPluginSeedDirs());
-      logPluginLoadErrors(errors, managedNames);
-    })
-    .catch(err => logError(err));
 }
 
 function getCertEnvVarTelemetry(): Record<string, boolean> {
@@ -2765,8 +2730,6 @@ async function run(): Promise<CommanderCommand> {
           feature('KAIROS') && kairosEnabled ? assistantModule?.getAssistantActivationPath() : undefined,
       });
 
-      logManagedSettings();
-
       // Register PID file for concurrent-session detection (~/.claude/sessions/)
       // and fire multi-clauding telemetry. Lives here (not init.ts) so only the
       // REPL path registers — not subcommands like `claude doctor`. Chained:
@@ -3062,7 +3025,6 @@ async function run(): Promise<CommanderCommand> {
           }
         }
 
-        logSessionTelemetry();
         profileCheckpoint('before_print_import');
         const { runHeadless } = await import('src/cli/print.js');
         profileCheckpoint('after_print_import');
@@ -3308,10 +3270,6 @@ async function run(): Promise<CommanderCommand> {
         ...current,
         numStartups: (current.numStartups ?? 0) + 1,
       }));
-      setImmediate(() => {
-        logSessionTelemetry();
-      });
-
       // Set up per-turn session environment data uploader (ant-only build).
       // Default-enabled for all ant users when working in an Anthropic-owned
       // repo. Captures git/filesystem state (NOT transcripts) at each turn so
