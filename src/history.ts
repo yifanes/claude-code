@@ -409,8 +409,9 @@ async function addToPromptHistory(
 }
 
 export function addToHistory(command: HistoryEntry | string): void {
-  // Skip history when running in a tmux session spawned by Claude Code's Tungsten tool.
-  // This prevents verification/test sessions from polluting the user's real command history.
+  // Skip history for sessions spawned for automated verification/test runs
+  // (the env var is set by tmuxSocket.ts for tmux-backed sessions).
+  // This prevents those sessions from polluting the user's real command history.
   if (isEnvTruthy(process.env.CLAUDE_CODE_SKIP_PROMPT_HISTORY)) {
     return
   }

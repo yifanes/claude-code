@@ -51,7 +51,6 @@ type Props = {
   tasksSelected: boolean;
   teamsSelected: boolean;
   bridgeSelected: boolean;
-  tmuxSelected: boolean;
   teammateFooterIndex?: number;
   ideSelection: IDESelection | undefined;
   mcpClients?: MCPServerConnection[];
@@ -86,7 +85,6 @@ function PromptInputFooter({
   tasksSelected,
   teamsSelected,
   bridgeSelected,
-  tmuxSelected,
   teammateFooterIndex,
   ideSelection,
   mcpClients,
@@ -168,7 +166,6 @@ function PromptInputFooter({
             tasksSelected={pillSelected}
             teamsSelected={teamsSelected}
             teammateFooterIndex={teammateFooterIndex}
-            tmuxSelected={tmuxSelected}
             isPasting={isPasting}
             isSearching={isSearching}
             historyQuery={historyQuery}

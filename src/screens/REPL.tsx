@@ -440,7 +440,6 @@ import {
   type AutoRunIssueReason,
 } from '../utils/autoRunIssue.js';
 import type { HookProgress } from '../types/hooks.js';
-import { TungstenLiveMonitor } from '@claude-code-best/builtin-tools/tools/TungstenTool/TungstenLiveMonitor.js';
 // WebBrowserPanel removed — browser-lite returns results inline via tool_result.
 // For full browser interaction use Claude-in-Chrome MCP tools.
 import { IssueFlagBanner } from '../components/PromptInput/IssueFlagBanner.js';
@@ -3684,20 +3683,6 @@ export function REPL({
           // can stop the spark animation and show post-turn UI.
           sendBridgeResultRef.current();
 
-          // Auto-hide tungsten panel content at turn end (ant-only), but keep
-          // tungstenActiveSession set so the pill stays in the footer and the user
-          // can reopen the panel. Background tmux tasks (e.g. /hunter) run for
-          // minutes — wiping the session made the pill disappear entirely, forcing
-          // the user to re-invoke Tmux just to peek. Skip on abort so the panel
-          // stays open for inspection (matches the turn-duration guard below).
-          if (process.env.USER_TYPE === 'ant' && !abortController.signal.aborted) {
-            setAppState(prev => {
-              if (prev.tungstenActiveSession === undefined) return prev;
-              if (prev.tungstenPanelAutoHidden === true) return prev;
-              return { ...prev, tungstenPanelAutoHidden: true };
-            });
-          }
-
           // Capture budget info before clearing (ant-only)
           let budgetInfo: { tokens: number; limit: number; nudges: number } | undefined;
           if (feature('TOKEN_BUDGET')) {
@@ -5860,7 +5845,6 @@ export function REPL({
                   {toolJSX.jsx}
                 </Box>
               )}
-              {process.env.USER_TYPE === 'ant' && <TungstenLiveMonitor />}
               {/* WebBrowserPanel removed — browser-lite, no panel */}
               <Box flexGrow={1} />
               {showSpinner && (

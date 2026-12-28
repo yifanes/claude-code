@@ -32,13 +32,11 @@ export { TaskOutputTool } from './tools/TaskOutputTool/TaskOutputTool.js'
 export { TaskStopTool } from './tools/TaskStopTool/TaskStopTool.js'
 export { TodoWriteTool } from './tools/TodoWriteTool/TodoWriteTool.js'
 export { SearchExtraToolsTool } from './tools/SearchExtraToolsTool/SearchExtraToolsTool.js'
-export { TungstenTool } from './tools/TungstenTool/TungstenTool.js'
 export { WebFetchTool } from './tools/WebFetchTool/WebFetchTool.js'
 export { WebSearchTool } from './tools/WebSearchTool/WebSearchTool.js'
 export { TestingPermissionTool } from './tools/testing/TestingPermissionTool.js'
 
 // Feature-gated tools
-export { OVERFLOW_TEST_TOOL_NAME } from './tools/OverflowTestTool/OverflowTestTool.js'
 export { CtxInspectTool } from './tools/CtxInspectTool/CtxInspectTool.js'
 export { MonitorTool } from './tools/MonitorTool/MonitorTool.js'
 export { PowerShellTool } from './tools/PowerShellTool/PowerShellTool.js'

@@ -55,12 +55,6 @@ declare const HOOK_TIMING_DISPLAY_THRESHOLD_MS: number
 // (react/compiler-runtime emits compiled JSX that loses generic type params)
 declare type T = unknown
 
-// Tungsten (internal)
-declare function TungstenPill(props?: {
-  key?: string
-  selected?: boolean
-}): JSX.Element | null
-
 // ============================================================================
 // Build-time constants BUILD_TARGET/BUILD_ENV/INTERFACE_TYPE — removed (zero runtime usage)
 

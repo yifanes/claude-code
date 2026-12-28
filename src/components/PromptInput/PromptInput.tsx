@@ -324,9 +324,6 @@ function PromptInput({
   // the pill returns null for implicit-and-not-reconnecting, so nav must too,
   // otherwise bridge becomes an invisible selection stop.
   const bridgeFooterVisible = replBridgeConnected && (replBridgeExplicit || replBridgeReconnecting);
-  // Tmux pill (ant-only) — visible when there's an active tungsten session
-  const hasTungstenSession = useAppState(s => process.env.USER_TYPE === 'ant' && s.tungstenActiveSession !== undefined);
-  const tmuxFooterVisible = process.env.USER_TYPE === 'ant' && hasTungstenSession;
   // WebBrowser pill — visible when a browser is open
   const bagelFooterVisible = useAppState(_s => false);
   const teamContext = useAppState(s => s.teamContext);
@@ -518,7 +515,6 @@ function PromptInput({
       [
         bgAgentFooterVisible && 'bg_agent',
         tasksFooterVisible && 'tasks',
-        tmuxFooterVisible && 'tmux',
         bagelFooterVisible && 'bagel',
         teamsFooterVisible && 'teams',
         bridgeFooterVisible && 'bridge',
@@ -527,7 +523,6 @@ function PromptInput({
     [
       bgAgentFooterVisible,
       tasksFooterVisible,
-      tmuxFooterVisible,
       bagelFooterVisible,
       teamsFooterVisible,
       bridgeFooterVisible,
@@ -549,7 +544,6 @@ function PromptInput({
   }, [rawFooterSelection, footerItemSelected, setAppState]);
 
   const tasksSelected = footerItemSelected === 'tasks';
-  const tmuxSelected = footerItemSelected === 'tmux';
   const _bagelSelected = footerItemSelected === 'bagel';
   const teamsSelected = footerItemSelected === 'teams';
   const bridgeSelected = footerItemSelected === 'bridge';
@@ -1917,18 +1911,6 @@ function PromptInput({
               }
             }
             break;
-          case 'tmux':
-            if (process.env.USER_TYPE === 'ant') {
-              setAppState(prev =>
-                prev.tungstenPanelAutoHidden
-                  ? { ...prev, tungstenPanelAutoHidden: false }
-                  : {
-                      ...prev,
-                      tungstenPanelVisible: !(prev.tungstenPanelVisible ?? true),
-                    },
-              );
-            }
-            break;
           case 'bagel':
             break;
           case 'teams':
@@ -2526,7 +2508,6 @@ function PromptInput({
         tasksSelected={tasksSelected}
         teamsSelected={teamsSelected}
         bridgeSelected={bridgeSelected}
-        tmuxSelected={tmuxSelected}
         teammateFooterIndex={teammateFooterIndex}
         ideSelection={ideSelection}
         mcpClients={mcpClients}
