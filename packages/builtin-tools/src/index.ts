@@ -39,7 +39,6 @@ export { TestingPermissionTool } from './tools/testing/TestingPermissionTool.js'
 // Feature-gated tools
 export { CtxInspectTool } from './tools/CtxInspectTool/CtxInspectTool.js'
 export { MonitorTool } from './tools/MonitorTool/MonitorTool.js'
-export { PowerShellTool } from './tools/PowerShellTool/PowerShellTool.js'
 export { PushNotificationTool } from './tools/PushNotificationTool/PushNotificationTool.js'
 export { REPLTool } from './tools/REPLTool/REPLTool.js'
 export { RemoteTriggerTool } from './tools/RemoteTriggerTool/RemoteTriggerTool.js'
