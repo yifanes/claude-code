@@ -25,7 +25,6 @@ export { GrepTool } from './tools/GrepTool/GrepTool.js'
 export { LSPTool } from './tools/LSPTool/LSPTool.js'
 export { ListMcpResourcesTool } from './tools/ListMcpResourcesTool/ListMcpResourcesTool.js'
 export { LocalMemoryRecallTool } from './tools/LocalMemoryRecallTool/LocalMemoryRecallTool.js'
-export { VaultHttpFetchTool } from './tools/VaultHttpFetchTool/VaultHttpFetchTool.js'
 export { ReadMcpResourceTool } from './tools/ReadMcpResourceTool/ReadMcpResourceTool.js'
 export { NotebookEditTool } from './tools/NotebookEditTool/NotebookEditTool.js'
 export { SkillTool } from './tools/SkillTool/SkillTool.js'
@@ -60,7 +59,6 @@ export { TeamCreateTool } from './tools/TeamCreateTool/TeamCreateTool.js'
 export { TeamDeleteTool } from './tools/TeamDeleteTool/TeamDeleteTool.js'
 export { TerminalCaptureTool } from './tools/TerminalCaptureTool/TerminalCaptureTool.js'
 export { VerifyPlanExecutionTool } from './tools/VerifyPlanExecutionTool/VerifyPlanExecutionTool.js'
-export { WebBrowserTool } from './tools/WebBrowserTool/WebBrowserTool.js'
 
 // Constants
 export {

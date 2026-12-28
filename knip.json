@@ -5,7 +5,6 @@
   "ignore": ["src/types/**", "src/**/*.d.ts"],
   "ignoreDependencies": [
     "@ant/*",
-    "react-compiler-runtime",
     "@anthropic-ai/mcpb",
     "@anthropic-ai/sandbox-runtime"
   ],

@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto'
 import type { BetaRawMessageStreamEvent } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs'
 import { normalizeOpenAIUsage, type AnthropicUsage } from '@ant/model-provider'
 import { getValidChatGPTAuth } from './chatgptAuth.js'
+import { parseRetryAfterMs } from '../thirdPartyRetry.js'
 
 type ResponsesInputItem = Record<string, unknown>
 type ResponsesTool = Record<string, unknown>
@@ -301,8 +302,10 @@ export function extractUsage(
 function mapStopReason(
   response: Record<string, unknown> | undefined,
   hasToolCalls = false,
+  isIncompleteEvent = false,
 ): string {
-  if (response?.status === 'incomplete') return 'max_tokens'
+  if (isIncompleteEvent || response?.status === 'incomplete')
+    return 'max_tokens'
   if (hasToolCalls) return 'tool_use'
   return 'end_turn'
 }
@@ -505,7 +508,11 @@ export async function* adaptResponsesStreamToAnthropic(
       yield {
         type: 'message_delta',
         delta: {
-          stop_reason: mapStopReason(response, toolBlocks.size > 0),
+          stop_reason: mapStopReason(
+            response,
+            toolBlocks.size > 0,
+            type === 'response.incomplete',
+          ),
           stop_sequence: null,
         },
         usage: extractUsage(response),
@@ -545,9 +552,15 @@ export async function createChatGPTResponsesStream(params: {
   )
   if (!response.ok) {
     const text = await response.text().catch(() => '')
-    throw new Error(
+    const err = new Error(
       `ChatGPT Responses API request failed (${response.status})${text ? `: ${text.slice(0, 500)}` : ''}`,
-    )
+    ) as Error & { status?: number; retryAfterMs?: number }
+    err.status = response.status
+    const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
+    if (retryAfterMs !== undefined) {
+      err.retryAfterMs = retryAfterMs
+    }
+    throw err
   }
   return parseSSE(response)
 }

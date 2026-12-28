@@ -95,7 +95,7 @@ describe('autonomy CLI handler', () => {
     })
 
     expect(pipes).toContain('# Pipes')
-    expect(pipes).toContain('Pipe registry:')
+    expect(pipes).toContain('Pipes disabled.')
     expect(remoteControl).toContain('# Remote Control')
     expect(remoteControl).toContain('Remote Control:')
   })

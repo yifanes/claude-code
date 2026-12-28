@@ -63,7 +63,9 @@ export function modelSupports1M(model: string): boolean {
  * 400 context-overflow errors on 64K–128K models and utilizes 1M on Gemini 2.x.
  */
 function getThirdPartyModelContextWindow(model: string): number | undefined {
-  const m = model.toLowerCase().replace(/\[1m\]$/i, '')
+  const m = (model.split('/').pop() ?? model)
+    .toLowerCase()
+    .replace(/\[1m\]$/i, '')
   if (
     m.startsWith('gemini-2.5') ||
     m.startsWith('gemini-2.0') ||
@@ -74,6 +76,9 @@ function getThirdPartyModelContextWindow(model: string): number | undefined {
   }
   if (m.startsWith('gpt-4.1')) {
     return 1_000_000
+  }
+  if (m.startsWith('o1-mini') || m.startsWith('o1-preview')) {
+    return 128_000
   }
   if (
     m.startsWith('gpt-5') ||

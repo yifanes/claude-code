@@ -17,11 +17,9 @@ export function getGrokClient(options?: {
   fetchOverride?: typeof fetch
   source?: string
 }): OpenAI {
-  if (
-    cachedClient &&
-    !options?.fetchOverride &&
-    options?.maxRetries === undefined
-  ) {
+  const isDefaultMaxRetries =
+    options?.maxRetries === undefined || options.maxRetries === 0
+  if (cachedClient && !options?.fetchOverride && isDefaultMaxRetries) {
     return cachedClient
   }
 
@@ -38,7 +36,7 @@ export function getGrokClient(options?: {
     ...(options?.fetchOverride && { fetch: options.fetchOverride }),
   })
 
-  if (!options?.fetchOverride) {
+  if (!options?.fetchOverride && isDefaultMaxRetries) {
     cachedClient = client
   }
 

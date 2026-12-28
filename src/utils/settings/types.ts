@@ -662,16 +662,20 @@ export const SettingsSchema = lazySchema(() =>
           'Skip the WebFetch blocklist check for enterprise environments with restrictive security policies',
         ),
       webSearchAdapter: z
-        .enum(['api', 'bing', 'brave', 'exa'])
-        .optional()
+        .preprocess(
+          val => (val === 'tavily' ? 'bing' : val),
+          z.enum(['api', 'bing', 'brave', 'exa']).optional(),
+        )
         .describe(
           'Web search backend adapter. "bing" scrapes Bing HTML (default), ' +
             '"api" uses Anthropic server-side search, ' +
             '"brave" uses Brave Search API, "exa" uses Exa AI.',
         ),
       webFetchAdapter: z
-        .enum(['http'])
-        .optional()
+        .preprocess(
+          val => (val === 'tavily' ? 'http' : val),
+          z.enum(['http']).optional(),
+        )
         .describe(
           'Web fetch backend. "http" fetches the URL directly via HTTP.',
         ),

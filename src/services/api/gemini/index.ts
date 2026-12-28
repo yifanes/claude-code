@@ -52,19 +52,20 @@ export async function* queryModelGemini(
   signal: AbortSignal,
   options: Options,
   thinkingConfig: ThinkingConfig,
+  allTools: Tools = tools,
 ): AsyncGenerator<
   StreamEvent | AssistantMessage | SystemAPIErrorMessage,
   void
 > {
   try {
     const geminiModel = resolveGeminiModel(options.model)
-    const messagesForAPI = normalizeMessagesForAPI(messages, tools)
+    const messagesForAPI = normalizeMessagesForAPI(messages, allTools)
 
     const toolSchemas = await Promise.all(
       tools.map(tool =>
         toolToAPISchema(tool, {
           getToolPermissionContext: options.getToolPermissionContext,
-          tools,
+          tools: allTools,
           agents: options.agents,
           allowedAgentTypes: options.allowedAgentTypes,
           model: options.model,
@@ -139,13 +140,17 @@ export async function* queryModelGemini(
       },
     )
     const replayStream = (async function* () {
-      if (!firstResult.done) {
-        yield firstResult.value
-        while (true) {
-          const next = await rawIterator.next()
-          if (next.done) break
-          yield next.value
+      try {
+        if (!firstResult.done) {
+          yield firstResult.value
+          while (true) {
+            const next = await rawIterator.next()
+            if (next.done) break
+            yield next.value
+          }
         }
+      } finally {
+        await rawIterator.return?.()
       }
     })()
 
@@ -154,8 +159,12 @@ export async function* queryModelGemini(
       geminiModel,
     )
     const contentBlocks: Record<number, Record<string, unknown>> = {}
+    const blockTextChunks = new Map<number, string[]>()
+    const blockInputChunks = new Map<number, string[]>()
+    const blockThinkingChunks = new Map<number, string[]>()
     const collectedMessages: AssistantMessage[] = []
     let partialMessage: BetaMessage | null = null
+    let stopReason: string | null = null
     let usage = {
       input_tokens: 0,
       output_tokens: 0,
@@ -184,10 +193,13 @@ export async function* queryModelGemini(
           const cb = event.content_block
           if (cb.type === 'tool_use') {
             contentBlocks[idx] = { ...cb, input: '' }
+            blockInputChunks.set(idx, [])
           } else if (cb.type === 'text') {
             contentBlocks[idx] = { ...cb, text: '' }
+            blockTextChunks.set(idx, [])
           } else if (cb.type === 'thinking') {
             contentBlocks[idx] = { ...cb, thinking: '', signature: '' }
+            blockThinkingChunks.set(idx, [])
           } else {
             contentBlocks[idx] = { ...cb }
           }
@@ -200,13 +212,11 @@ export async function* queryModelGemini(
           if (!block) break
 
           if (delta.type === 'text_delta') {
-            block.text = ((block.text as string | undefined) || '') + delta.text
+            blockTextChunks.get(idx)?.push(delta.text)
           } else if (delta.type === 'input_json_delta') {
-            block.input =
-              ((block.input as string | undefined) || '') + delta.partial_json
+            blockInputChunks.get(idx)?.push(delta.partial_json)
           } else if (delta.type === 'thinking_delta') {
-            block.thinking =
-              ((block.thinking as string | undefined) || '') + delta.thinking
+            blockThinkingChunks.get(idx)?.push(delta.thinking)
           } else if (delta.type === 'signature_delta') {
             if (block.type === 'thinking') {
               block.signature = delta.signature
@@ -221,12 +231,28 @@ export async function* queryModelGemini(
           const block = contentBlocks[idx]
           if (!block || !partialMessage) break
 
+          const textChunks = blockTextChunks.get(idx)
+          if (textChunks) {
+            block.text = textChunks.join('')
+            blockTextChunks.delete(idx)
+          }
+          const inputChunks = blockInputChunks.get(idx)
+          if (inputChunks) {
+            block.input = inputChunks.join('')
+            blockInputChunks.delete(idx)
+          }
+          const thinkingChunks = blockThinkingChunks.get(idx)
+          if (thinkingChunks) {
+            block.thinking = thinkingChunks.join('')
+            blockThinkingChunks.delete(idx)
+          }
+
           const message: AssistantMessage = {
             message: {
               ...partialMessage,
               content: normalizeContentFromAPI(
                 [block] as unknown as BetaMessage['content'],
-                tools,
+                allTools,
                 options.agentId,
               ),
             } as AssistantMessage['message'],
@@ -247,23 +273,38 @@ export async function* queryModelGemini(
               deltaUsage as unknown as Parameters<typeof updateOpenAIUsage>[1],
             )
           }
+          if (event.delta?.stop_reason != null) {
+            stopReason = event.delta.stop_reason
+          }
+          // Mutate in place so deferred transcript writers keep the updated reference
           const lastMsg = collectedMessages[collectedMessages.length - 1]
           if (lastMsg) {
-            lastMsg.message = {
-              ...lastMsg.message,
-              stop_reason:
-                event.delta?.stop_reason ?? lastMsg.message.stop_reason,
-              stop_sequence:
-                event.delta?.stop_sequence ?? lastMsg.message.stop_sequence,
-              usage: {
-                ...lastMsg.message.usage,
+            if (event.delta?.stop_reason !== undefined) {
+              lastMsg.message.stop_reason = event.delta.stop_reason
+            }
+            if (event.delta?.stop_sequence !== undefined) {
+              lastMsg.message.stop_sequence = event.delta.stop_sequence
+            }
+            if (lastMsg.message.usage) {
+              Object.assign(lastMsg.message.usage, usage)
+            } else {
+              lastMsg.message.usage = {
                 ...usage,
-              } as AssistantMessage['message']['usage'],
+              } as AssistantMessage['message']['usage']
             }
           }
           break
         }
         case 'message_stop':
+          if (stopReason === 'max_tokens') {
+            yield createAssistantAPIErrorMessage({
+              content:
+                `Output truncated: response exceeded the output token limit. ` +
+                `Set CLAUDE_CODE_MAX_OUTPUT_TOKENS to override.`,
+              apiError: 'max_output_tokens',
+              error: 'unknown',
+            })
+          }
           if (usage.input_tokens + usage.output_tokens > 0) {
             const costUSD = calculateUSDCost(
               geminiModel,

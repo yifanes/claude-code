@@ -34,6 +34,10 @@ axiosHandle.stubs.isAxiosError = (error: unknown): boolean =>
   error !== null &&
   (error as { isAxiosError?: unknown }).isAxiosError === true
 
+mock.module('node:dns/promises', () => ({
+  lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+}))
+
 mock.module('src/services/analytics/index.js', () => ({
   logEvent: () => {},
 }))

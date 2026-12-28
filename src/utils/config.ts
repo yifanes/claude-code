@@ -28,7 +28,10 @@ import * as lockfile from './lockfile.js'
 import { logError } from './log.js'
 import type { MemoryType } from './memory/types.js'
 import { normalizePathForConfigKey } from './path.js'
-import { getEssentialTrafficOnlyReason } from './privacyLevel.js'
+import {
+  getEssentialTrafficOnlyReason,
+  isEssentialTrafficOnly,
+} from './privacyLevel.js'
 import { getManagedFilePath } from './settings/managedPath.js'
 import type { ThemeSetting } from './theme.js'
 
@@ -1716,6 +1719,9 @@ export function isAutoUpdaterDisabled(): boolean {
  * even when the auto-updater is otherwise disabled.
  */
 export function shouldSkipPluginAutoupdate(): boolean {
+  if (isEssentialTrafficOnly()) {
+    return true
+  }
   return (
     isAutoUpdaterDisabled() &&
     !isEnvTruthy(process.env.FORCE_AUTOUPDATE_PLUGINS)
@@ -1723,9 +1729,7 @@ export function shouldSkipPluginAutoupdate(): boolean {
 }
 
 export type AutoUpdaterDisabledReason =
-  | { type: 'development' }
-  | { type: 'env'; envVar: string }
-  | { type: 'config' }
+  { type: 'development' } | { type: 'env'; envVar: string } | { type: 'config' }
 
 export function formatAutoUpdaterDisabledReason(
   reason: AutoUpdaterDisabledReason,

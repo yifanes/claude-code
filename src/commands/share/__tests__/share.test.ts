@@ -238,9 +238,9 @@ describe('share command — parseShareArgs', () => {
     expect(result.value.length).toBeGreaterThan(0)
   })
 
-  test('--allow-public-fallback is valid', async () => {
+  test('--no-mask-secrets is valid', async () => {
     const call = await getCallFn()
-    const result = await call('--allow-public-fallback')
+    const result = await call('--no-mask-secrets')
     expect(result.type).toBe('text')
     expect(result.value.length).toBeGreaterThan(0)
   })

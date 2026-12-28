@@ -3,6 +3,10 @@ import { logForDebugging } from 'src/utils/debug.js'
 import { sleep } from 'src/utils/sleep.js'
 
 const RETRYABLE_STATUS_CODES = new Set([408, 429, 500, 502, 503, 504, 529])
+const MAX_RETRY_AFTER_MS = 60_000
+
+const STATUS_CONTEXT_RE =
+  /(?:status(?:\s+code)?[:=\s]+|http(?:\s+error)?\s+|failed\s*\(\s*|^)(400|401|402|403|404|408|422|429|500|502|503|504|529)(?:\b|\))/i
 
 function extractHttpStatus(error: unknown): number | undefined {
   if (!error || typeof error !== 'object') return undefined
@@ -11,10 +15,55 @@ function extractHttpStatus(error: unknown): number | undefined {
   if (typeof e.statusCode === 'number') return e.statusCode
   const msg = e.message
   if (typeof msg === 'string') {
-    const match = msg.match(
-      /\b(400|401|402|403|404|408|429|500|502|503|504|529)\b/,
-    )
+    const match = msg.match(STATUS_CONTEXT_RE)
     if (match) return Number(match[1])
+  }
+  return undefined
+}
+
+export function parseRetryAfterMs(
+  header: string | null | undefined,
+): number | undefined {
+  if (!header) return undefined
+  const trimmed = header.trim()
+  if (!trimmed) return undefined
+  const secs = Number(trimmed)
+  if (Number.isFinite(secs) && secs >= 0) {
+    return Math.min(Math.ceil(secs * 1000), MAX_RETRY_AFTER_MS)
+  }
+  const dateMs = Date.parse(trimmed)
+  if (!Number.isNaN(dateMs)) {
+    const delta = dateMs - Date.now()
+    if (delta > 0) {
+      return Math.min(delta, MAX_RETRY_AFTER_MS)
+    }
+  }
+  return undefined
+}
+
+function extractRetryAfterMs(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object') return undefined
+  const e = error as Record<string, unknown>
+  if (
+    typeof e.retryAfterMs === 'number' &&
+    Number.isFinite(e.retryAfterMs) &&
+    e.retryAfterMs > 0
+  ) {
+    return Math.min(e.retryAfterMs, MAX_RETRY_AFTER_MS)
+  }
+  const headers = e.headers as
+    | { get?: (name: string) => string | null; [key: string]: unknown }
+    | undefined
+  if (headers) {
+    const raw =
+      typeof headers.get === 'function'
+        ? headers.get('retry-after')
+        : typeof headers['retry-after'] === 'string'
+          ? headers['retry-after']
+          : typeof headers['Retry-After'] === 'string'
+            ? headers['Retry-After']
+            : undefined
+    return parseRetryAfterMs(raw)
   }
   return undefined
 }
@@ -86,14 +135,15 @@ export async function withThirdPartyRetry<T>(
       if (attempt >= maxRetries || !isRetryableThirdPartyError(error)) {
         throw error
       }
+      const retryAfterMs = extractRetryAfterMs(error)
       const baseDelayMs = Math.min(1000 * 2 ** attempt, 8000)
       const jitterMs = Math.floor(Math.random() * 250)
-      const delayMs = baseDelayMs + jitterMs
+      const delayMs = retryAfterMs ?? baseDelayMs + jitterMs
       logForDebugging(
         `[${options.providerName}] Transient error (attempt ${attempt + 1}/${maxRetries}), retrying in ${delayMs}ms: ${error instanceof Error ? error.message : String(error)}`,
         { level: 'warn' },
       )
-      await sleep(delayMs, options.signal)
+      await sleep(delayMs, options.signal, { throwOnAbort: true })
     }
   }
   throw lastError

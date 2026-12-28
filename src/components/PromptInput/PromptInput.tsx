@@ -409,7 +409,6 @@ function PromptInput({
   const pendingSpaceAfterPillRef = useRef(false);
 
   const [showTeamsDialog, setShowTeamsDialog] = useState(false);
-  const [showBridgeDialog, setShowBridgeDialog] = useState(false);
   const [teammateFooterIndex, setTeammateFooterIndex] = useState(0);
   // -1 sentinel: tasks pill is selected but no specific agent row is selected yet.
   // First ↓ selects the pill, second ↓ moves to row 0. Prevents double-select
@@ -1937,7 +1936,6 @@ function PromptInput({
             selectFooterItem(null);
             break;
           case 'bridge':
-            setShowBridgeDialog(true);
             selectFooterItem(null);
             break;
           case 'bg_agent':

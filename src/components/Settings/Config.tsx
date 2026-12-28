@@ -960,25 +960,6 @@ export function Config({
           },
         ]
       : []),
-    {
-      id: 'claudeInChromeDefaultEnabled',
-      label: 'Claude in Chrome enabled by default',
-      value: globalConfig.claudeInChromeDefaultEnabled ?? true,
-      type: 'boolean' as const,
-      onChange(enabled: boolean) {
-        saveGlobalConfig(current => ({
-          ...current,
-          claudeInChromeDefaultEnabled: enabled,
-        }));
-        setGlobalConfig({
-          ...getGlobalConfig(),
-          claudeInChromeDefaultEnabled: enabled,
-        });
-        logEvent('tengu_claude_in_chrome_setting_changed', {
-          enabled,
-        });
-      },
-    },
     // Teammate mode (only shown when agent swarms are enabled)
     ...(isAgentSwarmsEnabled()
       ? (() => {

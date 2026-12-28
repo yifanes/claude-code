@@ -228,42 +228,14 @@ afterAll(() => {
 })
 
 describe('share command — gh not available paths', () => {
-  test('gh not available + no fallback → shows install instructions', async () => {
+  test('gh not available → shows install instructions (no 0x0.st fallback)', async () => {
     setExecFileFail('ENOENT: gh not found')
     await writeSessionLog()
     const call = await getCallFn()
     const result = await call('--private')
     expect(result.type).toBe('text')
     expect(result.value).toContain('gh')
-    // Must mention install or auth
     expect(result.value).toMatch(/cli\.github\.com|gh auth login/)
-  })
-
-  test('gh not available + allowPublicFallback + curl succeeds → 0x0 success', async () => {
-    setExecFileSequence([
-      { ok: false, msg: 'ENOENT: gh not found' }, // gh --version → fail
-      { ok: true, stdout: 'https://0x0.st/abc123' }, // curl → success
-    ])
-    await writeSessionLog()
-    const call = await getCallFn()
-    const result = await call('--allow-public-fallback')
-    expect(result.type).toBe('text')
-    expect(result.value).toContain('Session shared')
-    expect(result.value).toContain('https://0x0.st/abc123')
-    expect(result.value).toContain('0x0.st')
-  })
-
-  test('gh not available + allowPublicFallback + curl returns bad URL → error', async () => {
-    setExecFileSequence([
-      { ok: false, msg: 'ENOENT' }, // gh --version → fail
-      { ok: true, stdout: 'error: connection refused' }, // curl → bad output
-    ])
-    await writeSessionLog()
-    const call = await getCallFn()
-    const result = await call('--allow-public-fallback')
-    expect(result.type).toBe('text')
-    expect(result.value).toContain('Failed to share session')
-    expect(result.value).toContain('0x0.st returned unexpected output')
   })
 })
 
@@ -309,30 +281,14 @@ describe('share command — gh available paths', () => {
     expect(result.value).toContain('Unexpected gh gist output')
   })
 
-  test('gh available + gist fails + allowPublicFallback + curl succeeds → 0x0 fallback', async () => {
-    setExecFileSequence([
-      { ok: true, stdout: 'gh version 2.0.0' }, // gh --version
-      { ok: false, msg: 'gist create failed: auth error' }, // gist create fails
-      { ok: true, stdout: 'https://0x0.st/def456' }, // curl fallback
-    ])
-    await writeSessionLog()
-    const call = await getCallFn()
-    const result = await call('--private --allow-public-fallback')
-    expect(result.type).toBe('text')
-    expect(result.value).toContain('Session shared')
-    expect(result.value).toContain('https://0x0.st/def456')
-    expect(result.value).toContain('fallback')
-  })
-
-  test('gh available + gist fails + allowPublicFallback + curl fails → upload error', async () => {
+  test('gh available + gist fails → upload error (no public fallback)', async () => {
     setExecFileSequence([
       { ok: true, stdout: 'gh version 2.0.0' },
       { ok: false, msg: 'gist create failed' },
-      { ok: false, msg: 'curl: connection refused' },
     ])
     await writeSessionLog()
     const call = await getCallFn()
-    const result = await call('--private --allow-public-fallback')
+    const result = await call('--private')
     expect(result.type).toBe('text')
     expect(result.value).toContain('Failed to share session')
   })

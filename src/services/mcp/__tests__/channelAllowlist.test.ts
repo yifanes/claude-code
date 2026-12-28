@@ -7,8 +7,8 @@ mock.module('../../analytics/growthbook.js', () => ({
 import { isChannelAllowlisted } from '../channelAllowlist.js'
 
 describe('isChannelAllowlisted', () => {
-  test('allows builtin weixin plugin', () => {
-    expect(isChannelAllowlisted('weixin@builtin')).toBe(true)
+  test('rejects removed builtin weixin plugin when not allowlisted', () => {
+    expect(isChannelAllowlisted('weixin@builtin')).toBe(false)
   })
 
   test('rejects undefined plugin source', () => {

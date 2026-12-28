@@ -18,22 +18,14 @@
  */
 
 import { diffArrays } from 'diff'
-import hljs from 'highlight.js'
+import hljs from './hljsCore.js'
 import { basename, extname } from 'path'
 
-// Static import — createRequire(import.meta.url) fails in Bun --compile mode
-// because the resolved path points to the internal bunfs binary path where
-// node_modules cannot be found. A top-level import ensures the module is
-// bundled and accessible at runtime.
+export { default as hljsCore } from './hljsCore.js'
+
 type HLJSApi = typeof hljs
-let cachedHljs: HLJSApi | null = null
 function hljsApi(): HLJSApi {
-  if (cachedHljs) return cachedHljs
-  // highlight.js uses `export =` (CJS). Under bun/ESM the interop wraps it
-  // in .default; under node CJS the module IS the API. Check at runtime.
-  const mod = hljs as HLJSApi & { default?: HLJSApi }
-  cachedHljs = 'default' in mod && mod.default ? mod.default : mod
-  return cachedHljs!
+  return hljs
 }
 
 // Use Bun.stringWidth when available, otherwise fall back to simple .length

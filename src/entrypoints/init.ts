@@ -50,6 +50,7 @@ import {
 // ~400KB of OpenTelemetry + protobuf modules until telemetry is actually initialized.
 // gRPC exporters (~700KB via @grpc/grpc-js) are further lazy-loaded within instrumentation.ts.
 import { configureGlobalAgents } from '../utils/proxy.js'
+import { isTelemetryDisabled } from '../utils/privacyLevel.js'
 import { isBetaTracingEnabled } from '../utils/telemetry/betaSessionTracing.js'
 import { getTelemetryAttributes } from '../utils/telemetryAttributes.js'
 import { setShellIfWindows } from '../utils/windowsPaths.js'
@@ -101,14 +102,9 @@ export const init = memoize(async (): Promise<void> => {
     setupGracefulShutdown()
     profileCheckpoint('init_after_graceful_shutdown')
 
-    // Telemetry, GrowthBook, remote managed settings, and policy limits are
-    // permanently disabled in this hardened self-use build.
+    // Telemetry, GrowthBook, remote managed settings, policy limits, and
+    // pre-trust background balance polling are disabled in this hardened build.
     profileCheckpoint('init_after_1p_event_logging')
-
-    // Start balance polling (no-op unless a provider is configured via env).
-    void import('../services/providerUsage/balance/poller.js').then(m =>
-      m.startBalancePolling(),
-    )
     profileCheckpoint('init_after_balance_polling')
 
     // Populate OAuth account info if it is not already cached in config.
@@ -199,13 +195,17 @@ export const init = memoize(async (): Promise<void> => {
       })
     }
 
-    // Surface ripgrep fallback (e.g. Android/Termux) once per session.
-    // Goes to stderr so it doesn't corrupt pipe-mode (`-p`) stdout.
+    // Surface ripgrep unavailability to stderr; log benign system-rg fallback
+    // only in debug logs so normal sessions stay quiet.
     try {
       const { getRipgrepStatus } = await import('../utils/ripgrep.js')
       const status = getRipgrepStatus()
       if (status.note) {
-        process.stderr.write(`[ripgrep] ${status.note}\n`)
+        if (!status.working) {
+          process.stderr.write(`[ripgrep] ${status.note}\n`)
+        } else {
+          logForDebugging(`[ripgrep] ${status.note}`)
+        }
       }
     } catch {
       // Ripgrep status is best-effort; never block init.
@@ -249,6 +249,10 @@ export const init = memoize(async (): Promise<void> => {
  * This should only be called once, after the trust dialog has been accepted.
  */
 export function initializeTelemetryAfterTrust(): void {
+  if (isTelemetryDisabled()) {
+    telemetryInitialized = true
+    return
+  }
   if (isEligibleForRemoteManagedSettings()) {
     // For SDK/headless mode with beta tracing, initialize eagerly first
     // to ensure the tracer is ready before the first query runs.
@@ -290,8 +294,8 @@ export function initializeTelemetryAfterTrust(): void {
 }
 
 async function doInitializeTelemetry(): Promise<void> {
-  if (telemetryInitialized) {
-    // Already initialized, nothing to do
+  if (telemetryInitialized || isTelemetryDisabled()) {
+    telemetryInitialized = true
     return
   }
 

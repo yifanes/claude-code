@@ -16,6 +16,7 @@ import { logForDebugging } from '../debug.js'
 import { errorMessage, getErrnoCode } from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
 import { logError } from '../log.js'
+import { isEssentialTrafficOnly } from '../privacyLevel.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
 import { classifyFetchError, logPluginFetch } from './fetchTelemetry.js'
 import { getPluginsDirectory } from './pluginDirectories.js'
@@ -223,6 +224,9 @@ async function fetchInstallCountsFromGitHub(): Promise<
  * @returns Map of plugin ID (name@marketplace) to install count, or null if unavailable
  */
 export async function getInstallCounts(): Promise<Map<string, number> | null> {
+  if (isEssentialTrafficOnly()) {
+    return null
+  }
   // Try to load from cache first
   const cache = await loadInstallCountsCache()
   if (cache) {

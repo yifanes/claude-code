@@ -35,21 +35,22 @@ function pickAtPath(obj: unknown, path: string): unknown {
 }
 
 const PRIVATE_IP_RE =
-  /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|127\.|0\.0\.0\.0|fc|fd|\[::1\]|\[fe80:)/
+  /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|127\.|0\.|fc|fd|fe[89ab]|ff|\[::|\[0:)/i
 
 function assertSafeBalanceUrl(raw: string): URL {
   const parsed = new URL(raw)
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new Error(`unsupported protocol: ${parsed.protocol}`)
+  if (parsed.protocol !== 'https:') {
+    throw new Error(`https required for balance URL, got ${parsed.protocol}`)
   }
+  const host = parsed.hostname.toLowerCase()
   if (
-    parsed.protocol === 'http:' &&
-    !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    PRIVATE_IP_RE.test(host)
   ) {
-    throw new Error(`http only allowed for localhost, got ${parsed.hostname}`)
-  }
-  if (PRIVATE_IP_RE.test(parsed.hostname)) {
-    throw new Error(`private/reserved IP not allowed: ${parsed.hostname}`)
+    throw new Error(`private/reserved host not allowed: ${parsed.hostname}`)
   }
   return parsed
 }
@@ -72,14 +73,9 @@ export const genericBalanceProvider: BalanceProvider = {
       return null
     }
 
-    // Fallback chain: BALANCE_KEY → OPENAI_API_KEY → ANTHROPIC_API_KEY.
-    // WARNING: fallback keys are sent to CLAUDE_CODE_BALANCE_URL as Bearer token.
-    // If that URL is untrusted, your provider key leaks. Prefer CLAUDE_CODE_BALANCE_KEY.
-    const key =
-      process.env.CLAUDE_CODE_BALANCE_KEY ||
-      process.env.OPENAI_API_KEY ||
-      process.env.ANTHROPIC_API_KEY ||
-      ''
+    // Require explicit CLAUDE_CODE_BALANCE_KEY — never fall back to primary
+    // OPENAI_API_KEY / ANTHROPIC_API_KEY to prevent credential exfiltration.
+    const key = process.env.CLAUDE_CODE_BALANCE_KEY || ''
     const path = process.env.CLAUDE_CODE_BALANCE_JSON_PATH || 'balance'
     const currency = process.env.CLAUDE_CODE_BALANCE_CURRENCY || 'USD'
 

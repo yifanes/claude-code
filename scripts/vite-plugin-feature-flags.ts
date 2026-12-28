@@ -65,15 +65,6 @@ export default function featureFlagsPlugin(): Plugin {
       })
       if (matchCount > 0) modified = true
 
-      // 2. Transpile `using _ = expr;` to `const _ = expr;` for Node.js compat.
-      //    Node.js v22 does not support `using` declarations (Explicit Resource Management).
-      //    Safe because: SLOW_OPERATION_LOGGING is not enabled, so slowLogging returns
-      //    a no-op disposable whose [Symbol.dispose]() is empty.
-      if (transformed.includes('using _')) {
-        transformed = transformed.replace(/\busing\s+(_\w*)\s*=/g, 'const $1 =')
-        modified = true
-      }
-
       if (!modified) return null
 
       return { code: transformed, map: null }

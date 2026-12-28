@@ -125,7 +125,7 @@ export default defineConfig({
       'src/': resolve(projectRoot, 'src/'),
     },
     // Ensure workspace packages share a single copy of these
-    dedupe: ['react', 'react-reconciler', 'react-compiler-runtime'],
+    dedupe: ['react', 'react-reconciler'],
     // Resolve .js imports to .ts files (Bun does this automatically)
     extensions: ['.ts', '.tsx', '.js', '.jsx', '.json'],
   },

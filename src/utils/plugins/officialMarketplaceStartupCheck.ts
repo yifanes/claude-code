@@ -14,6 +14,7 @@ import { logEvent } from '../../services/analytics/index.js'
 import { getGlobalConfig, saveGlobalConfig } from '../config.js'
 import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
+import { isEssentialTrafficOnly } from '../privacyLevel.js'
 import { toError } from '../errors.js'
 import { logError } from '../log.js'
 import { checkGitAvailable, markGitUnavailable } from './gitAvailability.js'
@@ -45,6 +46,7 @@ export type OfficialMarketplaceSkipReason =
  * Check if official marketplace auto-install is disabled via environment variable.
  */
 export function isOfficialMarketplaceAutoInstallDisabled(): boolean {
+  if (isEssentialTrafficOnly()) return true
   return isEnvTruthy(
     process.env.CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL,
   )
@@ -145,6 +147,9 @@ export type OfficialMarketplaceCheckResult = {
  * @returns Result indicating whether installation succeeded or was skipped
  */
 export async function checkAndInstallOfficialMarketplace(): Promise<OfficialMarketplaceCheckResult> {
+  if (isEssentialTrafficOnly()) {
+    return { installed: false, skipped: true, reason: 'policy_blocked' }
+  }
   const config = getGlobalConfig()
 
   // Check if we should retry installation

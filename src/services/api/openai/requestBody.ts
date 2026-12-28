@@ -94,7 +94,8 @@ export function buildOpenAIRequestBody(params: {
     temperatureOverride,
     promptCacheKey,
   } = params
-  const isReasoningModel = /^(o1|o3|o4|gpt-5)/i.test(model)
+  const bareModel = (model.split('/').pop() ?? model).toLowerCase()
+  const isReasoningModel = /^(o1|o3|o4|gpt-5)/i.test(bareModel)
   return {
     model,
     messages,
@@ -118,9 +119,9 @@ export function buildOpenAIRequestBody(params: {
       // Both DeepSeek self-hosted and MiMo formats in chat_template_kwargs
       chat_template_kwargs: { thinking: true, enable_thinking: true },
     }),
-    // Only send temperature when thinking mode is off (DeepSeek ignores it anyway,
-    // but other providers may respect it)
+    // Only send temperature when thinking mode is off and model is not an OpenAI reasoning model
     ...(!enableThinking &&
+      !isReasoningModel &&
       temperatureOverride !== undefined && {
         temperature: temperatureOverride,
       }),

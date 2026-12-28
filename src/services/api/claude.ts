@@ -1033,16 +1033,6 @@ export function stripExcessMediaItems(
   }) as (UserMessage | AssistantMessage)[]
 }
 
-/**
- * Module-level cache of deferred-tool lines that have already been announced
- * via <available-deferred-tools>. Because the injection is ephemeral (appended
- * to a local `messagesForAPI` that is never persisted back into the caller's
- * message history), we cannot scan history to detect prior injections — the
- * injected message is gone after each API call. Instead we keep this Set so we
- * only re-inject when new deferred tools appear (e.g. MCP server connects).
- */
-const lastAnnouncedDeferredTools = new Set<string>()
-
 async function* queryModel(
   messages: Message[],
   systemPrompt: SystemPrompt,
@@ -1337,6 +1327,8 @@ async function* queryModel(
 
   // Announce deferred tools before dispatching to non-Anthropic providers
   // (Gemini / Grok) as well as Anthropic so deferred tools are never silently dropped.
+  // Because messagesForAPI is ephemeral (not persisted back into caller history),
+  // we inject statelessly on each request unless already present in messagesForAPI.
   if (
     getAPIProvider() !== 'openai' &&
     useSearchExtraTools &&
@@ -1349,19 +1341,18 @@ async function* queryModel(
       .join('\n')
 
     if (deferredToolList) {
-      const currentTools = new Set(deferredToolList.split('\n'))
-      const hasNewTools = [...currentTools].some(
-        t => !lastAnnouncedDeferredTools.has(t),
+      const reminderMarker = `<available-deferred-tools>\n${deferredToolList}\n</available-deferred-tools>`
+      const alreadyPresent = messagesForAPI.some(
+        m =>
+          m.type === 'user' &&
+          typeof m.message.content === 'string' &&
+          m.message.content.includes(reminderMarker),
       )
-
-      if (hasNewTools) {
-        lastAnnouncedDeferredTools.clear()
-        for (const t of currentTools) lastAnnouncedDeferredTools.add(t)
-
+      if (!alreadyPresent) {
         messagesForAPI = [
           ...messagesForAPI,
           createUserMessage({
-            content: `<system-reminder>\n<available-deferred-tools>\n${deferredToolList}\n</available-deferred-tools>\nIMPORTANT: The tools listed above are deferred-loading — they are NOT in your tool list. To use them, you MUST first discover a tool via SearchExtraTools, then invoke it with ExecuteExtraTool.\n\nSearchExtraTools and ExecuteExtraTool are core tools already in your tool list right now — call them directly, do NOT use Bash/Glob to find them.\n\nSteps:\n1. SearchExtraTools({"query": "select:<tool_name>"}) — discover the tool and its schema\n2. ExecuteExtraTool({"tool_name": "<name>", "params": {...}}) — invoke it with correct parameters\n</system-reminder>`,
+            content: `<system-reminder>\n${reminderMarker}\nIMPORTANT: The tools listed above are deferred-loading — they are NOT in your tool list. To use them, you MUST first discover a tool via SearchExtraTools, then invoke it with ExecuteExtraTool.\n\nSearchExtraTools and ExecuteExtraTool are core tools already in your tool list right now — call them directly, do NOT use Bash/Glob to find them.\n\nSteps:\n1. SearchExtraTools({"query": "select:<tool_name>"}) — discover the tool and its schema\n2. ExecuteExtraTool({"tool_name": "<name>", "params": {...}}) — invoke it with correct parameters\n</system-reminder>`,
             isMeta: true,
           }),
         ]
@@ -1396,6 +1387,7 @@ async function* queryModel(
       signal,
       options,
       thinkingConfig,
+      tools,
     )
     return
   }
@@ -1408,6 +1400,7 @@ async function* queryModel(
       filteredTools,
       signal,
       options,
+      tools,
     )
     return
   }
@@ -1845,6 +1838,9 @@ async function* queryModel(
   let partialMessage: BetaMessage | undefined
   const contentBlocks: (BetaContentBlock | ConnectorTextBlock)[] = []
   const textDeltas = new Map<number, string[]>()
+  const inputJsonDeltas = new Map<number, string[]>()
+  const thinkingDeltas = new Map<number, string[]>()
+  const connectorTextDeltas = new Map<number, string[]>()
   let usage: NonNullableUsage = EMPTY_USAGE
   let costUSD = 0
   let stopReason: BetaStopReason | null = null
@@ -1944,6 +1940,9 @@ async function* queryModel(
     partialMessage = undefined
     contentBlocks.length = 0
     textDeltas.clear()
+    inputJsonDeltas.clear()
+    thinkingDeltas.clear()
+    connectorTextDeltas.clear()
     usage = EMPTY_USAGE
     stopReason = null
     isAdvisorInProgress = false
@@ -2078,12 +2077,14 @@ async function* queryModel(
           case 'content_block_start':
             switch (part.content_block.type) {
               case 'tool_use':
+                inputJsonDeltas.set(part.index, [])
                 contentBlocks[part.index] = {
                   ...part.content_block,
                   input: '',
                 }
                 break
               case 'server_tool_use':
+                inputJsonDeltas.set(part.index, [])
                 contentBlocks[part.index] = {
                   ...part.content_block,
                   input: '' as unknown as { [key: string]: unknown },
@@ -2112,6 +2113,7 @@ async function* queryModel(
                 }
                 break
               case 'thinking':
+                thinkingDeltas.set(part.index, [])
                 contentBlocks[part.index] = {
                   ...part.content_block,
                   // also awkward
@@ -2125,6 +2127,15 @@ async function* queryModel(
                 // as it works. we want the blocks to be immutable, so that we can
                 // accumulate state ourselves.
                 contentBlocks[part.index] = { ...part.content_block }
+                if (
+                  feature('CONNECTOR_TEXT') &&
+                  (part.content_block.type as string) === 'connector_text'
+                ) {
+                  connectorTextDeltas.set(part.index, [
+                    (part.content_block as { connector_text?: string })
+                      .connector_text ?? '',
+                  ])
+                }
                 if (
                   (part.content_block.type as string) === 'advisor_tool_result'
                 ) {
@@ -2162,8 +2173,13 @@ async function* queryModel(
                 })
                 throw new Error('Content block is not a connector_text block')
               }
-              ;(contentBlock as { connector_text: string }).connector_text +=
-                delta.connector_text
+              const connChunks = connectorTextDeltas.get(part.index)
+              if (connChunks) {
+                connChunks.push(delta.connector_text)
+              } else {
+                ;(contentBlock as { connector_text: string }).connector_text +=
+                  delta.connector_text
+              }
             } else {
               switch (delta.type) {
                 case 'citations_delta':
@@ -2193,7 +2209,18 @@ async function* queryModel(
                     })
                     throw new Error('Content block input is not a string')
                   }
-                  contentBlock.input += delta.partial_json
+                  {
+                    const chunk =
+                      typeof delta.partial_json === 'string'
+                        ? delta.partial_json
+                        : String(delta.partial_json ?? '')
+                    const inputChunks = inputJsonDeltas.get(part.index)
+                    if (inputChunks) {
+                      inputChunks.push(chunk)
+                    } else {
+                      contentBlock.input += chunk
+                    }
+                  }
                   break
                 case 'text_delta':
                   if (contentBlock.type !== 'text') {
@@ -2242,8 +2269,15 @@ async function* queryModel(
                     })
                     throw new Error('Content block is not a thinking block')
                   }
-                  ;(contentBlock as { thinking: string }).thinking +=
-                    delta.thinking
+                  {
+                    const chunk = delta.thinking ?? ''
+                    const tChunks = thinkingDeltas.get(part.index)
+                    if (tChunks) {
+                      tChunks.push(chunk)
+                    } else {
+                      ;(contentBlock as { thinking: string }).thinking += chunk
+                    }
+                  }
                   break
               }
             }
@@ -2275,11 +2309,28 @@ async function* queryModel(
               })
               throw new Error('Message not found')
             }
-            // Merge accumulated text deltas into the content block (O(n) join instead of O(n^2) +=)
+            // Merge accumulated deltas into the content block (O(n) join instead of O(n^2) +=)
             const deltas = textDeltas.get(part.index)
             if (deltas) {
               ;(contentBlock as { text: string }).text = deltas.join('')
               textDeltas.delete(part.index)
+            }
+            const inputDeltas = inputJsonDeltas.get(part.index)
+            if (inputDeltas) {
+              ;(contentBlock as { input: unknown }).input = inputDeltas.join('')
+              inputJsonDeltas.delete(part.index)
+            }
+            const tDeltas = thinkingDeltas.get(part.index)
+            if (tDeltas) {
+              ;(contentBlock as { thinking: string }).thinking =
+                tDeltas.join('')
+              thinkingDeltas.delete(part.index)
+            }
+            const cDeltas = connectorTextDeltas.get(part.index)
+            if (cDeltas) {
+              ;(contentBlock as { connector_text: string }).connector_text =
+                cDeltas.join('')
+              connectorTextDeltas.delete(part.index)
             }
             const m: AssistantMessage = {
               message: {

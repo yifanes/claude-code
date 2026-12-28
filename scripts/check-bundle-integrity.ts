@@ -87,13 +87,14 @@ const NATIVE_FRAMEWORKS = new Set([
 // 匹配 import { ... } from "./chunk-xxxxx.js"。Minified Vite output omits the
 // space (`from"./chunk-x.js"`), so whitespace after the keyword is optional.
 // Parent-directory refs (`../x.js`) are matched too and resolved via join.
-const STATIC_IMPORT_RE = /(?:from\s*|import\s*)"((?:\.\.?\/)[^"]+\.js)"/g
-// 匹配 __require("xxx")
-const REQUIRE_RE = /__require\("([^"]+)"\)/g
-// 匹配动态 import("xxx")，排除 ./chunk-xxx.js 的内部引用
-const DYNAMIC_IMPORT_RE = /import\("([^"]+)"\)/g
+const STATIC_IMPORT_RE =
+  /(?:from\s*|import\s*)["'`]((?:\.\.?\/)[^"'`]+\.js)["'`]/g
+// 匹配 __require("xxx") 或 require("xxx")
+const REQUIRE_RE = /(?:__require|(?<![.\w$])require)\(["'`]([^"'`]+)["'`]\)/g
+// 匹配动态 import("xxx") 或 Vite 8 反引号 import(`./chunk.js`)
+const DYNAMIC_IMPORT_RE = /import\(["'`]([^"'`]+)["'`]\)/g
 // 匹配 nodeRequire("xxx")（createRequire 创建的 require 别名）
-const NODE_REQUIRE_RE = /nodeRequire\("([^"]+)"\)/g
+const NODE_REQUIRE_RE = /nodeRequire\(["'`]([^"'`]+)["'`]\)/g
 
 interface Finding {
   type:

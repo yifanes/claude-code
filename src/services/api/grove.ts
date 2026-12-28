@@ -88,6 +88,7 @@ export const getGroveSettings = memoize(
  * Mark that the Grove notice has been viewed by the user
  */
 export async function markGroveNoticeViewed(): Promise<void> {
+  if (isEssentialTrafficOnly()) return
   try {
     await withOAuth401Retry(() => {
       const authHeaders = getAuthHeaders()
@@ -120,6 +121,7 @@ export async function markGroveNoticeViewed(): Promise<void> {
 export async function updateGroveSettings(
   groveEnabled: boolean,
 ): Promise<void> {
+  if (isEssentialTrafficOnly()) return
   try {
     await withOAuth401Retry(() => {
       const authHeaders = getAuthHeaders()

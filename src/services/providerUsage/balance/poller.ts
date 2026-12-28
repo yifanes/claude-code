@@ -1,3 +1,4 @@
+import { isEnvTruthy } from '../../../utils/envUtils.js'
 import { setProviderBalance } from '../store.js'
 import { deepseekBalanceProvider } from './deepseek.js'
 import { genericBalanceProvider } from './generic.js'
@@ -13,6 +14,7 @@ const PROVIDERS: BalanceProvider[] = [
 ]
 
 function selectProvider(): BalanceProvider | null {
+  if (!isEnvTruthy(process.env.CLAUDE_CODE_ENABLE_BALANCE_POLLING)) return null
   if (process.env.CLAUDE_CODE_BALANCE_PROVIDER === 'none') return null
   return PROVIDERS.find(p => p.isEnabled()) ?? null
 }

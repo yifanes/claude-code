@@ -426,6 +426,23 @@ export async function* queryModelOpenAI(
 
     // Accumulate content blocks and usage, same as the Anthropic path in claude.ts
     const contentBlocks: Record<number, Record<string, unknown>> = {}
+    const blockTextChunks = new Map<number, string[]>()
+    const blockInputChunks = new Map<number, string[]>()
+    const blockThinkingChunks = new Map<number, string[]>()
+    const flushOpenChunks = () => {
+      for (const [idx, chunks] of blockTextChunks) {
+        if (contentBlocks[idx]) contentBlocks[idx].text = chunks.join('')
+      }
+      blockTextChunks.clear()
+      for (const [idx, chunks] of blockInputChunks) {
+        if (contentBlocks[idx]) contentBlocks[idx].input = chunks.join('')
+      }
+      blockInputChunks.clear()
+      for (const [idx, chunks] of blockThinkingChunks) {
+        if (contentBlocks[idx]) contentBlocks[idx].thinking = chunks.join('')
+      }
+      blockThinkingChunks.clear()
+    }
     const collectedMessages: AssistantMessage[] = []
     let partialMessage: BetaMessage | null = null
     let stopReason: string | null = null
@@ -456,10 +473,13 @@ export async function* queryModelOpenAI(
           const cb = event.content_block
           if (cb.type === 'tool_use') {
             contentBlocks[idx] = { ...cb, input: '' }
+            blockInputChunks.set(idx, [])
           } else if (cb.type === 'text') {
             contentBlocks[idx] = { ...cb, text: '' }
+            blockTextChunks.set(idx, [])
           } else if (cb.type === 'thinking') {
             contentBlocks[idx] = { ...cb, thinking: '', signature: '' }
+            blockThinkingChunks.set(idx, [])
           } else {
             contentBlocks[idx] = { ...cb }
           }
@@ -471,20 +491,36 @@ export async function* queryModelOpenAI(
           const block = contentBlocks[idx]
           if (!block) break
           if (delta.type === 'text_delta') {
-            block.text = ((block.text as string | undefined) || '') + delta.text
+            blockTextChunks.get(idx)?.push(delta.text)
           } else if (delta.type === 'input_json_delta') {
-            block.input =
-              ((block.input as string | undefined) || '') + delta.partial_json
+            blockInputChunks.get(idx)?.push(delta.partial_json)
           } else if (delta.type === 'thinking_delta') {
-            block.thinking =
-              ((block.thinking as string | undefined) || '') + delta.thinking
+            blockThinkingChunks.get(idx)?.push(delta.thinking)
           } else if (delta.type === 'signature_delta') {
             block.signature = delta.signature
           }
           break
         }
         case 'content_block_stop': {
-          // Block accumulation is complete; assembly happens at message_stop.
+          const idx = event.index
+          const block = contentBlocks[idx]
+          if (block) {
+            const textChunks = blockTextChunks.get(idx)
+            if (textChunks) {
+              block.text = textChunks.join('')
+              blockTextChunks.delete(idx)
+            }
+            const inputChunks = blockInputChunks.get(idx)
+            if (inputChunks) {
+              block.input = inputChunks.join('')
+              blockInputChunks.delete(idx)
+            }
+            const thinkingChunks = blockThinkingChunks.get(idx)
+            if (thinkingChunks) {
+              block.thinking = thinkingChunks.join('')
+              blockThinkingChunks.delete(idx)
+            }
+          }
           break
         }
         case 'message_delta': {
@@ -501,6 +537,7 @@ export async function* queryModelOpenAI(
           break
         }
         case 'message_stop': {
+          flushOpenChunks()
           // Assemble ONE AssistantMessage with ALL content blocks, matching the
           // Anthropic SDK path. Real usage (input + output tokens) is available
           // here and injected so tokenCountWithEstimation() can read it.
@@ -568,6 +605,7 @@ export async function* queryModelOpenAI(
 
     // Safety: if stream ended without message_stop, assemble and yield whatever we have
     if (partialMessage) {
+      flushOpenChunks()
       for (const output of assembleFinalAssistantOutputs({
         partialMessage,
         contentBlocks,

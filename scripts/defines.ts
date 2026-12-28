@@ -67,8 +67,8 @@ export const DEFAULT_BUILD_FEATURES = [
   'EXPERIMENTAL_SEARCH_EXTRA_TOOLS',
   // P3: poor mode
   'POOR', // 穷鬼模式，跳过 extract_memories/prompt_suggestion 减少消耗
-  // SSH Remote
-  'SSH_REMOTE', // SSH 远程连接，本地 REPL + 远端工具执行
+  // Reactive compact on context overflow
+  'REACTIVE_COMPACT',
   // Autofix PR
   'AUTOFIX_PR',
   // Persistent thread goal command

@@ -1,4 +1,7 @@
-import { readFileSync, unlinkSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import sharpModule from 'sharp'
 
 export const sharp = sharpModule
@@ -21,61 +24,48 @@ function createDarwinNativeModule(): NativeModule {
   return {
     hasClipboardImage(): boolean {
       try {
-        const result = Bun.spawnSync({
-          cmd: [
-            'osascript',
+        const result = spawnSync(
+          'osascript',
+          [
             '-e',
             'try\nthe clipboard as «class PNGf»\nreturn "yes"\non error\nreturn "no"\nend try',
           ],
-          stdout: 'pipe',
-          stderr: 'pipe',
-        })
-        const output = result.stdout.toString().trim()
-        return output === 'yes'
+          { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] },
+        )
+        return result.status === 0 && (result.stdout ?? '').trim() === 'yes'
       } catch {
         return false
       }
     },
 
     readClipboardImage(maxWidth?: number, maxHeight?: number) {
+      let tempDir: string | null = null
       try {
-        // Use osascript to read clipboard image as PNG data and write to a temp file,
-        // then read the temp file back
-        const tmpPath = `/tmp/claude_clipboard_native_${Date.now()}.png`
+        // Create a private 0o700 temp directory to avoid predictable /tmp races
+        tempDir = mkdtempSync(join(tmpdir(), 'claude-clip-'))
+        const tmpPath = join(tempDir, 'clipboard.png')
+        const escapedPath = tmpPath.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
         const script = `
 set png_data to (the clipboard as «class PNGf»)
-set fp to open for access POSIX file "${tmpPath}" with write permission
+set fp to open for access POSIX file "${escapedPath}" with write permission
 write png_data to fp
 close access fp
-return "${tmpPath}"
+return "${escapedPath}"
 `
-        const result = Bun.spawnSync({
-          cmd: ['osascript', '-e', script],
-          stdout: 'pipe',
-          stderr: 'pipe',
+        const result = spawnSync('osascript', ['-e', script], {
+          stdio: ['ignore', 'pipe', 'pipe'],
         })
 
-        if (result.exitCode !== 0) {
+        if (result.status !== 0) {
           return null
         }
 
-        const file = Bun.file(tmpPath)
         const buffer: Buffer = readFileSync(tmpPath)
-
-        // Clean up temp file
-        try {
-          unlinkSync(tmpPath)
-        } catch {
-          // ignore cleanup errors
-        }
-
         if (buffer.length === 0) {
           return null
         }
 
         // Read PNG dimensions from IHDR chunk
-        // PNG header: 8 bytes signature, then IHDR chunk
-        // IHDR starts at offset 8 (4 bytes length) + 4 bytes "IHDR" + 4 bytes width + 4 bytes height
         let width = 0
         let height = 0
         if (
@@ -92,9 +82,6 @@ return "${tmpPath}"
         const originalWidth = width
         const originalHeight = height
 
-        // If maxWidth/maxHeight are specified and the image exceeds them,
-        // we still return the full PNG - the caller handles resizing via sharp
-        // But we report the capped dimensions
         if (maxWidth && maxHeight) {
           if (width > maxWidth || height > maxHeight) {
             const scale = Math.min(maxWidth / width, maxHeight / height)
@@ -112,6 +99,14 @@ return "${tmpPath}"
         }
       } catch {
         return null
+      } finally {
+        if (tempDir) {
+          try {
+            rmSync(tempDir, { recursive: true, force: true })
+          } catch {
+            // ignore cleanup errors
+          }
+        }
       }
     },
   }

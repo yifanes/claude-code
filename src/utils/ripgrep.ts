@@ -687,6 +687,9 @@ async function codesignRipgrepIfNecessary() {
     return
   }
   const builtinPath = config.command
+  if (!existsSync(builtinPath)) {
+    return
+  }
 
   // First, check to see if ripgrep is already signed
   const lines = (

@@ -1,55 +1,62 @@
-import { execa } from 'execa'
-import { execSync_DEPRECATED } from './execSyncWrapper.js'
+import { execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
 
-async function whichNodeAsync(command: string): Promise<string | null> {
-  if (process.platform === 'win32') {
-    // On Windows, use where.exe and return the first result
-    const result = await execa(`where.exe ${command}`, {
-      shell: true,
-      stderr: 'ignore',
-      reject: false,
-    })
-    if (result.exitCode !== 0 || !result.stdout) {
-      return null
-    }
-    // where.exe returns multiple paths separated by newlines, return the first
-    return result.stdout.trim().split(/\r?\n/)[0] || null
-  }
+const execFileAsync = promisify(execFile)
 
-  // On POSIX systems (macOS, Linux, WSL), use which
-  // Cross-platform safe: Windows is handled above
-  // eslint-disable-next-line custom-rules/no-cross-platform-process-issues
-  const result = await execa(`which ${command}`, {
-    shell: true,
-    stderr: 'ignore',
-    reject: false,
-  })
-  if (result.exitCode !== 0 || !result.stdout) {
-    return null
-  }
-  return result.stdout.trim()
+function isValidCommandName(command: string): boolean {
+  return Boolean(command) && !/[\0\r\n]/.test(command)
 }
 
-function whichNodeSync(command: string): string | null {
+async function whichNodeAsync(command: string): Promise<string | null> {
+  if (!isValidCommandName(command)) return null
+
   if (process.platform === 'win32') {
     try {
-      const result = execSync_DEPRECATED(`where.exe ${command}`, {
+      // Pass command as argv (no shell) and prevent CWD search via env
+      const { stdout } = await execFileAsync('where.exe', [command], {
         encoding: 'utf-8',
-        stdio: ['ignore', 'pipe', 'ignore'],
+        windowsHide: true,
+        env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' },
       })
-      const output = result.toString().trim()
-      return output.split(/\r?\n/)[0] || null
+      return stdout.trim().split(/\r?\n/)[0] || null
     } catch {
       return null
     }
   }
 
   try {
-    const result = execSync_DEPRECATED(`which ${command}`, {
+    const { stdout } = await execFileAsync('which', [command], {
+      encoding: 'utf-8',
+    })
+    return stdout.trim().split(/\r?\n/)[0] || null
+  } catch {
+    return null
+  }
+}
+
+function whichNodeSync(command: string): string | null {
+  if (!isValidCommandName(command)) return null
+
+  if (process.platform === 'win32') {
+    try {
+      const stdout = execFileSync('where.exe', [command], {
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        windowsHide: true,
+        env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' },
+      })
+      return stdout.trim().split(/\r?\n/)[0] || null
+    } catch {
+      return null
+    }
+  }
+
+  try {
+    const stdout = execFileSync('which', [command], {
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'ignore'],
     })
-    return result.toString().trim() || null
+    return stdout.trim().split(/\r?\n/)[0] || null
   } catch {
     return null
   }
@@ -63,7 +70,7 @@ const bunWhich =
 /**
  * Finds the full path to a command executable.
  * Uses Bun.which when running in Bun (fast, no process spawn),
- * otherwise spawns the platform-appropriate command.
+ * otherwise spawns the platform-appropriate command without a shell.
  *
  * @param command - The command name to look up
  * @returns The full path to the command, or null if not found

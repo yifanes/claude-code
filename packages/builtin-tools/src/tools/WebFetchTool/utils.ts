@@ -1,6 +1,10 @@
 import { lookup as dnsLookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
-import axios, { type AxiosResponse } from 'axios'
+import axios, {
+  type AddressFamily,
+  type AxiosResponse,
+  type LookupAddress as AxiosLookupAddress,
+} from 'axios'
 import { LRUCache } from 'lru-cache'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -34,18 +38,76 @@ function isPrivateOrReservedIpv4(ip: string): boolean {
   ) {
     return true
   }
-  const [a, b] = parts as [number, number, number, number]
+  const [a, b, c] = parts as [number, number, number, number]
   if (a === 0) return true // 0.0.0.0/8
   if (a === 10) return true // 10.0.0.0/8 (RFC1918)
   if (a === 100 && b >= 64 && b <= 127) return true // 100.64.0.0/10 (CGNAT)
   if (a === 127) return true // 127.0.0.0/8 (loopback)
   if (a === 169 && b === 254) return true // 169.254.0.0/16 (link-local / cloud IMDS)
   if (a === 172 && b >= 16 && b <= 31) return true // 172.16.0.0/12 (RFC1918)
-  if (a === 192 && b === 0 && parts[2] === 0) return true // 192.0.0.0/24
+  if (a === 192 && b === 0 && c === 0) return true // 192.0.0.0/24 (IETF protocol)
+  if (a === 192 && b === 0 && c === 2) return true // 192.0.2.0/24 (TEST-NET-1)
+  if (a === 192 && b === 88 && c === 99) return true // 192.88.99.0/24 (6to4 relay anycast)
   if (a === 192 && b === 168) return true // 192.168.0.0/16 (RFC1918)
   if (a === 198 && (b === 18 || b === 19)) return true // 198.18.0.0/15 (benchmark)
+  if (a === 198 && b === 51 && c === 100) return true // 198.51.100.0/24 (TEST-NET-2)
+  if (a === 203 && b === 0 && c === 113) return true // 203.0.113.0/24 (TEST-NET-3)
   if (a >= 224) return true // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved
   return false
+}
+
+function expandIpv6Groups(addr: string): number[] | null {
+  let working = addr
+  let tailHextets: number[] = []
+  if (working.includes('.')) {
+    const lastColon = working.lastIndexOf(':')
+    if (lastColon === -1) return null
+    const v4 = working.slice(lastColon + 1)
+    working = working.slice(0, lastColon)
+    const octets = v4.split('.').map(Number)
+    if (
+      octets.length !== 4 ||
+      octets.some(n => !Number.isInteger(n) || n < 0 || n > 255)
+    ) {
+      return null
+    }
+    tailHextets = [
+      (octets[0]! << 8) | octets[1]!,
+      (octets[2]! << 8) | octets[3]!,
+    ]
+  }
+
+  const dbl = working.indexOf('::')
+  if (dbl !== -1 && working.indexOf('::', dbl + 2) !== -1) {
+    return null
+  }
+  let head: string[]
+  let tail: string[]
+  if (dbl === -1) {
+    head = working.split(':')
+    tail = []
+  } else {
+    const headStr = working.slice(0, dbl)
+    const tailStr = working.slice(dbl + 2)
+    head = headStr === '' ? [] : headStr.split(':')
+    tail = tailStr === '' ? [] : tailStr.split(':')
+  }
+
+  const target = 8 - tailHextets.length
+  const fill = target - head.length - tail.length
+  if (fill < 0) return null
+
+  const hex = [...head, ...new Array<string>(fill).fill('0'), ...tail]
+  const nums = hex.map(h => parseInt(h, 16))
+  if (nums.some(n => Number.isNaN(n) || n < 0 || n > 0xffff)) {
+    return null
+  }
+  nums.push(...tailHextets)
+  return nums.length === 8 ? nums : null
+}
+
+function hextetsToIpv4(hi: number, lo: number): string {
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`
 }
 
 export function isPrivateOrReservedIp(rawIp: string): boolean {
@@ -59,32 +121,70 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
     return isPrivateOrReservedIpv4(ip)
   }
   if (family === 6) {
-    if (ip === '::' || ip === '::1') return true
-    if (ip.startsWith('::ffff:')) {
-      const mapped = ip.slice('::ffff:'.length)
-      if (isIP(mapped) === 4) {
-        return isPrivateOrReservedIpv4(mapped)
-      }
-      // Hex form ::ffff:7f00:0001
-      const hexParts = mapped.split(':')
-      if (hexParts.length === 2) {
-        const hi = parseInt(hexParts[0]!, 16)
-        const lo = parseInt(hexParts[1]!, 16)
-        if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
-          return isPrivateOrReservedIpv4(
-            `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`,
-          )
-        }
-      }
+    const g = expandIpv6Groups(ip)
+    if (!g) return true
+    const [g0, g1, g2, g3, g4, g5, g6, g7] = g as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ]
+    // ::/96 (includes :: unspecified, ::1 loopback, and deprecated IPv4-compatible ::a.b.c.d)
+    if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) {
       return true
     }
-    const firstHextet = parseInt(ip.split(':')[0] || '0', 16)
-    if (Number.isNaN(firstHextet)) return true
+    // ::ffff:0:0/96 (IPv4-mapped IPv6, in any compressed or expanded form)
+    if (
+      g0 === 0 &&
+      g1 === 0 &&
+      g2 === 0 &&
+      g3 === 0 &&
+      g4 === 0 &&
+      g5 === 0xffff
+    ) {
+      return isPrivateOrReservedIpv4(hextetsToIpv4(g6, g7))
+    }
+    // ::ffff:0:0:0/96 (IPv4-translated SIIT)
+    if (
+      g0 === 0 &&
+      g1 === 0 &&
+      g2 === 0 &&
+      g3 === 0 &&
+      g4 === 0xffff &&
+      g5 === 0
+    ) {
+      return isPrivateOrReservedIpv4(hextetsToIpv4(g6, g7))
+    }
+    // 64:ff9b::/96 (NAT64 well-known prefix)
+    if (
+      g0 === 0x0064 &&
+      g1 === 0xff9b &&
+      g2 === 0 &&
+      g3 === 0 &&
+      g4 === 0 &&
+      g5 === 0
+    ) {
+      return isPrivateOrReservedIpv4(hextetsToIpv4(g6, g7))
+    }
+    // 64:ff9b:1::/48 (NAT64 local-use)
+    if (g0 === 0x0064 && g1 === 0xff9b && g2 === 0x0001) return true
+    // 100::/64 (Discard-Only)
+    if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true
+    // 2001::/23 (IETF protocol assignments incl. Teredo 2001::/32 & benchmarking)
+    if (g0 === 0x2001 && (g1 & 0xfe00) === 0) return true
+    // 2001:db8::/32 (Documentation)
+    if (g0 === 0x2001 && g1 === 0x0db8) return true
+    // 2002::/16 (6to4 — embeds IPv4 in g1:g2, deprecated by RFC 7526)
+    if (g0 === 0x2002) return true
     // fc00::/7 (ULA), fe80::/10 (link-local), fec0::/10 (site-local), ff00::/8 (multicast)
-    if ((firstHextet & 0xfe00) === 0xfc00) return true
-    if ((firstHextet & 0xffc0) === 0xfe80) return true
-    if ((firstHextet & 0xffc0) === 0xfec0) return true
-    if ((firstHextet & 0xff00) === 0xff00) return true
+    if ((g0 & 0xfe00) === 0xfc00) return true
+    if ((g0 & 0xffc0) === 0xfe80) return true
+    if ((g0 & 0xffc0) === 0xfec0) return true
+    if ((g0 & 0xff00) === 0xff00) return true
     return false
   }
   return false
@@ -111,7 +211,9 @@ function isBlockedHostname(hostname: string): boolean {
   return false
 }
 
-async function assertSafePublicUrl(url: string): Promise<void> {
+type PinnedAddress = { address: string; family: AddressFamily }
+
+async function assertSafePublicUrl(url: string): Promise<PinnedAddress[]> {
   let parsed: URL
   try {
     parsed = new URL(url)
@@ -130,17 +232,49 @@ async function assertSafePublicUrl(url: string): Promise<void> {
       `SSRF blocked: access to private or internal host "${hostname}" is not allowed`,
     )
   }
-  if (isIP(hostname) === 0) {
-    const records = await dnsLookup(hostname, { all: true })
-    if (records.length === 0) {
-      throw new Error(`DNS resolution returned no addresses for "${hostname}"`)
+  const literalFamily = isIP(hostname)
+  if (literalFamily !== 0) {
+    return [{ address: hostname, family: literalFamily === 6 ? 6 : 4 }]
+  }
+  const records = await dnsLookup(hostname, { all: true })
+  if (records.length === 0) {
+    throw new Error(`DNS resolution returned no addresses for "${hostname}"`)
+  }
+  const pinned: PinnedAddress[] = []
+  for (const record of records) {
+    if (isPrivateOrReservedIp(record.address)) {
+      throw new Error(
+        `SSRF blocked: "${hostname}" resolved to private or internal IP ${record.address}`,
+      )
     }
-    for (const record of records) {
-      if (isPrivateOrReservedIp(record.address)) {
-        throw new Error(
-          `SSRF blocked: "${hostname}" resolved to private or internal IP ${record.address}`,
-        )
-      }
+    pinned.push({
+      address: record.address,
+      family: record.family === 6 ? 6 : 4,
+    })
+  }
+  return pinned
+}
+
+function createPinnedLookup(pinned: PinnedAddress[]) {
+  return (
+    _hostname: string,
+    options: object,
+    callback: (
+      err: Error | null,
+      address: AxiosLookupAddress | AxiosLookupAddress[],
+      family?: AddressFamily,
+    ) => void,
+  ): void => {
+    const wantsAll = 'all' in options && options.all === true
+    const first = pinned[0]
+    if (!first) {
+      callback(new Error('No pinned IP address available'), '')
+      return
+    }
+    if (wantsAll) {
+      callback(null, pinned)
+    } else {
+      callback(null, first.address, first.family)
     }
   }
 }
@@ -376,7 +510,7 @@ export async function getWithPermittedRedirects(
   if (depth > MAX_REDIRECTS) {
     throw new Error(`Too many redirects (exceeded ${MAX_REDIRECTS})`)
   }
-  await assertSafePublicUrl(url)
+  const pinned = await assertSafePublicUrl(url)
   try {
     return await axios.get(url, {
       signal,
@@ -384,6 +518,7 @@ export async function getWithPermittedRedirects(
       maxRedirects: 0,
       responseType: 'arraybuffer',
       maxContentLength: MAX_HTTP_CONTENT_LENGTH,
+      lookup: createPinnedLookup(pinned),
       headers: {
         Accept: 'text/markdown, text/html, */*',
         'User-Agent': getWebFetchUserAgent(),
@@ -393,7 +528,7 @@ export async function getWithPermittedRedirects(
     if (
       axios.isAxiosError(error) &&
       error.response &&
-      [301, 302, 307, 308].includes(error.response.status)
+      [301, 302, 303, 307, 308].includes(error.response.status)
     ) {
       const redirectLocation = getResponseHeader(
         error.response.headers,

@@ -14,6 +14,7 @@ export async function* adaptGeminiStreamToAnthropic(
     null
   let sawToolUse = false
   let finishReason: string | undefined
+  let rawPromptTokens = 0
   let inputTokens = 0
   let outputTokens = 0
   let cachedReadTokens = 0
@@ -21,14 +22,27 @@ export async function* adaptGeminiStreamToAnthropic(
   for await (const chunk of stream) {
     const usage = chunk.usageMetadata
     if (usage) {
-      cachedReadTokens = usage.cachedContentTokenCount ?? cachedReadTokens
+      if (usage.promptTokenCount !== undefined) {
+        rawPromptTokens = usage.promptTokenCount
+      }
+      if (usage.cachedContentTokenCount !== undefined) {
+        cachedReadTokens = usage.cachedContentTokenCount
+      }
       // Gemini's promptTokenCount INCLUDES cachedContentTokenCount; subtract cached
       // tokens to match Anthropic's non-overlapping input_tokens + cache_read_input_tokens.
-      if (usage.promptTokenCount !== undefined) {
-        inputTokens = Math.max(0, usage.promptTokenCount - cachedReadTokens)
+      if (
+        usage.promptTokenCount !== undefined ||
+        usage.cachedContentTokenCount !== undefined
+      ) {
+        inputTokens = Math.max(0, rawPromptTokens - cachedReadTokens)
       }
-      outputTokens =
-        (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0)
+      if (
+        usage.candidatesTokenCount !== undefined ||
+        usage.thoughtsTokenCount !== undefined
+      ) {
+        outputTokens =
+          (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0)
+      }
     }
 
     if (!started) {

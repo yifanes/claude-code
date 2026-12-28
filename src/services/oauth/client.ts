@@ -20,6 +20,7 @@ import {
 import type { AccountInfo } from '../../utils/config.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { getOauthProfileFromOauthToken } from './getOauthProfile.js'
 import type {
   BillingType,
@@ -468,6 +469,10 @@ export async function populateOAuthAccountInfoIfNeeded(): Promise<boolean> {
         organizationUuid: envOrganizationUuid,
       })
     }
+  }
+
+  if (isEssentialTrafficOnly()) {
+    return false
   }
 
   // Wait for any in-flight token refresh to complete first, since

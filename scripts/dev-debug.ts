@@ -1,4 +1,4 @@
-process.env.BUN_INSPECT = 'localhost:8888/2dc3gzl5xot'
+process.env.BUN_INSPECT = process.env.BUN_INSPECT || 'localhost:8888'
 await import('./dev')
 
 // Type-only export so tsc treats this entry script as a module

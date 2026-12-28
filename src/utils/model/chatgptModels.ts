@@ -114,7 +114,7 @@ export function isChatGPTAuthMode(): boolean {
 }
 
 function normalizeChatGPTModelId(model: string): string {
-  return model.toLowerCase().replace(/\[1m\]$/i, '')
+  return (model.split('/').pop() ?? model).toLowerCase().replace(/\[1m\]$/i, '')
 }
 
 /**

@@ -139,6 +139,7 @@ export class StylePool {
     StylePool.evictMapToLimit(this.transitionCache, StylePool.CACHE_MAX)
     StylePool.evictMapToLimit(this.inverseCache, StylePool.CACHE_MAX)
     StylePool.evictMapToLimit(this.currentMatchCache, StylePool.CACHE_MAX)
+    StylePool.evictMapToLimit(this.selectionBgCache, StylePool.CACHE_MAX)
   }
 
   /**
@@ -240,6 +241,7 @@ export class StylePool {
         codes.push(UNDERLINE_CODE)
       id = this.intern(codes)
       this.currentMatchCache.set(baseId, id)
+      StylePool.evictMapToLimit(this.currentMatchCache, StylePool.CACHE_MAX)
     }
     return id
   }
@@ -279,6 +281,7 @@ export class StylePool {
       kept.push(bg)
       id = this.intern(kept)
       this.selectionBgCache.set(baseId, id)
+      StylePool.evictMapToLimit(this.selectionBgCache, StylePool.CACHE_MAX)
     }
     return id
   }
