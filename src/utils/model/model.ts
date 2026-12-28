@@ -29,53 +29,33 @@ import { LIGHTNING_BOLT } from '../../constants/figures.js'
 import { isModelAllowed } from './modelAllowlist.js'
 import { type ModelAlias, isModelAlias } from './aliases.js'
 import { capitalize } from '../stringUtils.js'
-import {
-  type ChatGPTCodexModelTier,
-  isChatGPTAuthMode,
-  resolveChatGPTCodexModelForTier,
-} from './chatgptModels.js'
 
 export type ModelShortName = string
 export type ModelName = string
 export type ModelSetting = ModelName | ModelAlias | null
 
-const OPENAI_DEFAULT_MODEL_ENV_BY_TIER: Record<ChatGPTCodexModelTier, string> =
-  {
-    opus: 'OPENAI_DEFAULT_OPUS_MODEL',
-    sonnet: 'OPENAI_DEFAULT_SONNET_MODEL',
-    haiku: 'OPENAI_DEFAULT_HAIKU_MODEL',
-  }
+const OPENAI_DEFAULT_MODEL_ENV_BY_TIER: Record<
+  'opus' | 'sonnet' | 'haiku',
+  string
+> = {
+  opus: 'OPENAI_DEFAULT_OPUS_MODEL',
+  sonnet: 'OPENAI_DEFAULT_SONNET_MODEL',
+  haiku: 'OPENAI_DEFAULT_HAIKU_MODEL',
+}
 
 function getOpenAIModelForTier(
   provider: ReturnType<typeof getAPIProvider>,
-  tier: ChatGPTCodexModelTier,
+  tier: 'opus' | 'sonnet' | 'haiku',
 ): ModelName | undefined {
   if (provider !== 'openai') return undefined
-
-  return resolveChatGPTCodexModelForTier({
-    tier,
-    isChatGPTAuth: isChatGPTAuthMode(),
-    tierOverride: process.env[OPENAI_DEFAULT_MODEL_ENV_BY_TIER[tier]],
-  })
+  return process.env[OPENAI_DEFAULT_MODEL_ENV_BY_TIER[tier]]
 }
 
 export function getSmallFastModel(): ModelName {
   const provider = getAPIProvider()
-  if (provider === 'openai' && isChatGPTAuthMode()) {
-    const chatGPTModel = resolveChatGPTCodexModelForTier({
-      tier: 'haiku',
-      isChatGPTAuth: true,
-      tierOverride: process.env.OPENAI_DEFAULT_HAIKU_MODEL,
-      taskOverride: process.env.OPENAI_SMALL_FAST_MODEL,
-    })
-    if (chatGPTModel) return chatGPTModel
-  }
   // Provider-specific small fast model
   if (provider === 'openai' && process.env.OPENAI_SMALL_FAST_MODEL) {
     return process.env.OPENAI_SMALL_FAST_MODEL
-  }
-  if (provider === 'gemini' && process.env.GEMINI_SMALL_FAST_MODEL) {
-    return process.env.GEMINI_SMALL_FAST_MODEL
   }
   // Anthropic-specific or fallback
   return process.env.ANTHROPIC_SMALL_FAST_MODEL || getDefaultHaikuModel()
@@ -149,13 +129,11 @@ export function getBestModel(): ModelName {
 /**
  * Resolve the provider's primary model from its env var (e.g. OPENAI_MODEL).
  * Returns undefined for providers that don't have a primary-model env var
- * (Bedrock, Vertex, Foundry, firstParty).
+ * (firstParty).
  */
 function getProviderPrimaryModel(): ModelName | undefined {
   const provider = getAPIProvider()
   if (provider === 'openai') return process.env.OPENAI_MODEL
-  if (provider === 'gemini') return process.env.GEMINI_MODEL
-  if (provider === 'grok') return process.env.GROK_MODEL
   return undefined
 }
 
@@ -164,10 +142,6 @@ export function getDefaultOpusModel(): ModelName {
   const provider = getAPIProvider()
   const openAIModel = getOpenAIModelForTier(provider, 'opus')
   if (openAIModel) return openAIModel
-  // For Gemini provider, check GEMINI_DEFAULT_OPUS_MODEL
-  if (provider === 'gemini' && process.env.GEMINI_DEFAULT_OPUS_MODEL) {
-    return process.env.GEMINI_DEFAULT_OPUS_MODEL
-  }
   // Anthropic-specific override (for first-party and other 3P providers)
   if (process.env.ANTHROPIC_DEFAULT_OPUS_MODEL) {
     return process.env.ANTHROPIC_DEFAULT_OPUS_MODEL
@@ -189,10 +163,6 @@ export function getDefaultSonnetModel(): ModelName {
   const provider = getAPIProvider()
   const openAIModel = getOpenAIModelForTier(provider, 'sonnet')
   if (openAIModel) return openAIModel
-  // For Gemini provider, check GEMINI_DEFAULT_SONNET_MODEL
-  if (provider === 'gemini' && process.env.GEMINI_DEFAULT_SONNET_MODEL) {
-    return process.env.GEMINI_DEFAULT_SONNET_MODEL
-  }
   // Anthropic-specific override (for first-party and other 3P providers)
   if (process.env.ANTHROPIC_DEFAULT_SONNET_MODEL) {
     return process.env.ANTHROPIC_DEFAULT_SONNET_MODEL
@@ -213,10 +183,6 @@ export function getDefaultHaikuModel(): ModelName {
   const provider = getAPIProvider()
   const openAIModel = getOpenAIModelForTier(provider, 'haiku')
   if (openAIModel) return openAIModel
-  // For Gemini provider, check GEMINI_DEFAULT_HAIKU_MODEL
-  if (provider === 'gemini' && process.env.GEMINI_DEFAULT_HAIKU_MODEL) {
-    return process.env.GEMINI_DEFAULT_HAIKU_MODEL
-  }
   // Anthropic-specific override (for first-party and other 3P providers)
   if (process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL) {
     return process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL
@@ -226,7 +192,7 @@ export function getDefaultHaikuModel(): ModelName {
   const primaryModel = getProviderPrimaryModel()
   if (primaryModel) return primaryModel
 
-  // Haiku 4.5 is available on all platforms (first-party, Foundry, Bedrock, Vertex)
+  // Haiku 4.5 is available on all platforms
   return getModelStrings().haiku45
 }
 
@@ -599,7 +565,7 @@ export function parseUserSpecifiedModel(
     // can tell the user to restart/wait for flag cache refresh to get the latest values.
   }
 
-  // Preserve original case for custom model names (e.g., Azure Foundry deployment IDs)
+  // Preserve original case for custom model names (e.g. OpenAI-compatible deployment IDs)
   // Only strip [1m] suffix if present, maintaining case of the base model
   if (has1mTag) {
     return modelInputTrimmed.replace(/\[1m\]$/i, '').trim() + '[1m]'
@@ -670,11 +636,6 @@ export function modelDisplayString(model: ModelSetting): string {
 
 // @[MODEL LAUNCH]: Add a marketing name mapping for the new model below.
 export function getMarketingNameForModel(modelId: string): string | undefined {
-  if (getAPIProvider() === 'foundry') {
-    // deployment ID is user-defined in Foundry, so it may have no relation to the actual model
-    return undefined
-  }
-
   const has1m = modelId.toLowerCase().includes('[1m]')
   const canonical = getCanonicalName(modelId)
 

@@ -9,12 +9,6 @@ import { setClipboard, useTerminalNotification, Box, Link, Text, KeyboardShortcu
 import { useKeybinding } from '../keybindings/useKeybinding.js';
 import { getSSLErrorHint } from '@ant/model-provider';
 import { sendNotification } from '../services/notifier.js';
-import {
-  completeChatGPTDeviceLogin,
-  removeChatGPTAuth,
-  requestChatGPTDeviceCode,
-  type ChatGPTDeviceCode,
-} from '../services/api/openai/chatgptAuth.js';
 import { clearOpenAIClientCache } from '../services/api/openai/client.js';
 import { OAuthService } from '../services/oauth/index.js';
 import { getOauthAccountInfo, validateForceLoginOrg } from '../utils/auth.js';
@@ -55,20 +49,6 @@ type OAuthStatus =
       opusModel: string;
       activeField: 'base_url' | 'api_key' | 'haiku_model' | 'sonnet_model' | 'opus_model';
     } // OpenAI Chat Completions API platform
-  | {
-      state: 'chatgpt_subscription';
-      phase: 'requesting' | 'waiting';
-      deviceCode?: ChatGPTDeviceCode;
-    } // ChatGPT account subscription via Codex OAuth device flow
-  | {
-      state: 'gemini_api';
-      baseUrl: string;
-      apiKey: string;
-      haikuModel: string;
-      sonnetModel: string;
-      opusModel: string;
-      activeField: 'base_url' | 'api_key' | 'haiku_model' | 'sonnet_model' | 'opus_model';
-    } // Gemini Generate Content API platform
   | { state: 'china_provider_select'; activeIndex: number } // China LLM: pick provider
   | { state: 'china_mode_select'; provider: ProviderPreset; activeIndex: number } // China LLM: pick access mode
   | { state: 'china_model_select'; provider: ProviderPreset; mode: 'api' | 'coding-plan'; activeIndex: number } // China LLM: pick model
@@ -483,24 +463,6 @@ function OAuthStatusMessage({
                 {
                   label: (
                     <Text>
-                      ChatGPT account with subscription · <Text dimColor>Plus, Pro, Business, Edu, or Enterprise</Text>
-                      {'\n'}
-                    </Text>
-                  ),
-                  value: 'chatgpt_subscription',
-                },
-                {
-                  label: (
-                    <Text>
-                      Gemini API · <Text dimColor>Google Gemini native REST/SSE</Text>
-                      {'\n'}
-                    </Text>
-                  ),
-                  value: 'gemini_api',
-                },
-                {
-                  label: (
-                    <Text>
                       Claude account with subscription · <Text dimColor>Pro, Max, Team, or Enterprise</Text>
                       {process.env.USER_TYPE === 'ant' && (
                         <Text>
@@ -562,23 +524,6 @@ function OAuthStatusMessage({
                 } else if (value === 'china_providers') {
                   logEvent('tengu_china_providers_selected', {});
                   setOAuthStatus({ state: 'china_provider_select', activeIndex: 0 });
-                } else if (value === 'chatgpt_subscription') {
-                  logEvent('tengu_chatgpt_subscription_selected', {});
-                  setOAuthStatus({
-                    state: 'chatgpt_subscription',
-                    phase: 'requesting',
-                  });
-                } else if (value === 'gemini_api') {
-                  logEvent('tengu_gemini_api_selected', {});
-                  setOAuthStatus({
-                    state: 'gemini_api',
-                    baseUrl: process.env.GEMINI_BASE_URL ?? '',
-                    apiKey: process.env.GEMINI_API_KEY ?? '',
-                    haikuModel: process.env.GEMINI_DEFAULT_HAIKU_MODEL ?? '',
-                    sonnetModel: process.env.GEMINI_DEFAULT_SONNET_MODEL ?? '',
-                    opusModel: process.env.GEMINI_DEFAULT_OPUS_MODEL ?? '',
-                    activeField: 'base_url',
-                  });
                 } else if (value === 'platform') {
                   logEvent('tengu_oauth_platform_selected', {});
                   setOAuthStatus({ state: 'platform_setup' });
@@ -860,9 +805,7 @@ function OAuthStatusMessage({
 
       const doOpenAISave = useCallback(() => {
         const finalVals = { ...openaiDisplayValues, [activeField]: openaiInputValue };
-        const env: Record<string, string | undefined> = {
-          OPENAI_AUTH_MODE: undefined,
-        };
+        const env: Record<string, string | undefined> = {};
 
         // Validate base_url if provided
         if (finalVals.base_url) {
@@ -919,10 +862,8 @@ function OAuthStatusMessage({
             }
           }
           // Drop any cached OpenAI client so the next request rebuilds it
-          // with the new env vars. Also clear ChatGPT auth file so a prior
-          // ChatGPT Subscription login can't leak into the OpenAI Compatible path.
+          // with the new env vars.
           clearOpenAIClientCache();
-          void removeChatGPTAuth().catch(() => {});
           setOAuthStatus({ state: 'success' });
           void onDone();
         }
@@ -1014,296 +955,6 @@ function OAuthStatusMessage({
             {renderOpenAIRow('haiku_model', 'Haiku    ')}
             {renderOpenAIRow('sonnet_model', 'Sonnet   ')}
             {renderOpenAIRow('opus_model', 'Opus     ')}
-          </Box>
-          <Text dimColor>↑↓/Tab to switch · Enter on last field to save · Esc to go back</Text>
-        </Box>
-      );
-    }
-
-    case 'chatgpt_subscription': {
-      const status = oauthStatus as {
-        state: 'chatgpt_subscription';
-        phase: 'requesting' | 'waiting';
-        deviceCode?: ChatGPTDeviceCode;
-      };
-      const startedRef = useRef(false);
-
-      useEffect(() => {
-        if (startedRef.current) return;
-        startedRef.current = true;
-        let cancelled = false;
-        const controller = new AbortController();
-        async function runLogin() {
-          try {
-            const deviceCode = await requestChatGPTDeviceCode();
-            if (cancelled) return;
-            setOAuthStatus({
-              state: 'chatgpt_subscription',
-              phase: 'waiting',
-              deviceCode,
-            });
-            void openBrowser(deviceCode.verificationUrl);
-            await completeChatGPTDeviceLogin(deviceCode, controller.signal);
-            if (cancelled) return;
-            const env: Record<string, string> = {
-              OPENAI_AUTH_MODE: 'chatgpt',
-            };
-            const settingsUpdate: Parameters<typeof updateSettingsForSource>[1] = {
-              modelType: 'openai',
-              env,
-            };
-            const { error } = updateSettingsForSource('userSettings', settingsUpdate);
-            if (error) {
-              throw new Error('Failed to save settings. Please try again.');
-            }
-            for (const [k, v] of Object.entries(env)) process.env[k] = v;
-            // Drop any cached OpenAI client built from prior OpenAI Compatible
-            // env vars; the ChatGPT Subscription path bypasses the SDK client
-            // entirely (uses createChatGPTResponsesStream) but a stale cached
-            // client would still be picked up by sideQuery.
-            clearOpenAIClientCache();
-            setOAuthStatus({ state: 'success' });
-            void onDone();
-          } catch (err) {
-            if (cancelled) return;
-            setOAuthStatus({
-              state: 'error',
-              message: (err as Error).message,
-              toRetry: {
-                state: 'chatgpt_subscription',
-                phase: 'requesting',
-              },
-            });
-          }
-        }
-        void runLogin();
-        return () => {
-          cancelled = true;
-          controller.abort();
-        };
-      }, [setOAuthStatus, onDone]);
-
-      return (
-        <Box flexDirection="column" gap={1}>
-          <Text bold>ChatGPT Account Setup</Text>
-          {status.phase === 'requesting' && (
-            <Box>
-              <Spinner />
-              <Text>Requesting sign-in code…</Text>
-            </Box>
-          )}
-          {status.phase === 'waiting' && status.deviceCode && (
-            <Box flexDirection="column" gap={1}>
-              <Text>Open this link and sign in with your ChatGPT account:</Text>
-              <Link url={status.deviceCode.verificationUrl}>
-                <Text dimColor>{status.deviceCode.verificationUrl}</Text>
-              </Link>
-              <Text>
-                Enter code: <Text bold>{status.deviceCode.userCode}</Text>
-              </Text>
-              <Box>
-                <Spinner />
-                <Text>Waiting for ChatGPT authorization…</Text>
-              </Box>
-            </Box>
-          )}
-          <Text dimColor>Esc to go back. Device codes expire after 15 minutes.</Text>
-        </Box>
-      );
-    }
-
-    case 'gemini_api': {
-      type GeminiField = 'base_url' | 'api_key' | 'haiku_model' | 'sonnet_model' | 'opus_model';
-      const GEMINI_FIELDS: GeminiField[] = ['base_url', 'api_key', 'haiku_model', 'sonnet_model', 'opus_model'];
-      const gp = oauthStatus as {
-        state: 'gemini_api';
-        activeField: GeminiField;
-        baseUrl: string;
-        apiKey: string;
-        haikuModel: string;
-        sonnetModel: string;
-        opusModel: string;
-      };
-      const { activeField, baseUrl, apiKey, haikuModel, sonnetModel, opusModel } = gp;
-      const geminiDisplayValues: Record<GeminiField, string> = {
-        base_url: baseUrl,
-        api_key: apiKey,
-        haiku_model: haikuModel,
-        sonnet_model: sonnetModel,
-        opus_model: opusModel,
-      };
-
-      const [geminiInputValue, setGeminiInputValue] = useState(() => geminiDisplayValues[activeField]);
-      const [geminiInputCursorOffset, setGeminiInputCursorOffset] = useState(
-        () => geminiDisplayValues[activeField].length,
-      );
-
-      const buildGeminiState = useCallback(
-        (field: GeminiField, value: string, newActive?: GeminiField) => {
-          const s = {
-            state: 'gemini_api' as const,
-            activeField: newActive ?? activeField,
-            baseUrl,
-            apiKey,
-            haikuModel,
-            sonnetModel,
-            opusModel,
-          };
-          switch (field) {
-            case 'base_url':
-              return { ...s, baseUrl: value };
-            case 'api_key':
-              return { ...s, apiKey: value };
-            case 'haiku_model':
-              return { ...s, haikuModel: value };
-            case 'sonnet_model':
-              return { ...s, sonnetModel: value };
-            case 'opus_model':
-              return { ...s, opusModel: value };
-          }
-        },
-        [activeField, baseUrl, apiKey, haikuModel, sonnetModel, opusModel],
-      );
-
-      const doGeminiSave = useCallback(() => {
-        const finalVals = { ...geminiDisplayValues, [activeField]: geminiInputValue };
-        if (!finalVals.haiku_model || !finalVals.sonnet_model || !finalVals.opus_model) {
-          setOAuthStatus({
-            state: 'error',
-            message: 'Gemini setup requires Haiku, Sonnet, and Opus model names.',
-            toRetry: {
-              state: 'gemini_api',
-              baseUrl: finalVals.base_url,
-              apiKey: finalVals.api_key,
-              haikuModel: finalVals.haiku_model,
-              sonnetModel: finalVals.sonnet_model,
-              opusModel: finalVals.opus_model,
-              activeField,
-            },
-          });
-          return;
-        }
-
-        const env: Record<string, string> = {};
-        if (finalVals.base_url) env.GEMINI_BASE_URL = finalVals.base_url;
-        if (finalVals.api_key) env.GEMINI_API_KEY = finalVals.api_key;
-        if (finalVals.haiku_model) env.GEMINI_DEFAULT_HAIKU_MODEL = finalVals.haiku_model;
-        if (finalVals.sonnet_model) env.GEMINI_DEFAULT_SONNET_MODEL = finalVals.sonnet_model;
-        if (finalVals.opus_model) env.GEMINI_DEFAULT_OPUS_MODEL = finalVals.opus_model;
-        const { error } = updateSettingsForSource('userSettings', {
-          modelType: 'gemini',
-          env,
-        } as unknown as Parameters<typeof updateSettingsForSource>[1]);
-        if (error) {
-          setOAuthStatus({
-            state: 'error',
-            message: `Failed to save: ${error.message}`,
-            toRetry: {
-              state: 'gemini_api',
-              baseUrl: '',
-              apiKey: '',
-              haikuModel: '',
-              sonnetModel: '',
-              opusModel: '',
-              activeField: 'base_url',
-            },
-          });
-        } else {
-          for (const [k, v] of Object.entries(env)) process.env[k] = v;
-          setOAuthStatus({ state: 'success' });
-          void onDone();
-        }
-      }, [activeField, geminiInputValue, geminiDisplayValues, onDone, setOAuthStatus]);
-
-      const handleGeminiEnter = useCallback(() => {
-        const idx = GEMINI_FIELDS.indexOf(activeField);
-        if (idx === GEMINI_FIELDS.length - 1) {
-          setOAuthStatus(buildGeminiState(activeField, geminiInputValue));
-          doGeminiSave();
-        } else {
-          const next = GEMINI_FIELDS[idx + 1]!;
-          setOAuthStatus(buildGeminiState(activeField, geminiInputValue, next));
-          setGeminiInputValue(geminiDisplayValues[next] ?? '');
-          setGeminiInputCursorOffset((geminiDisplayValues[next] ?? '').length);
-        }
-      }, [activeField, buildGeminiState, doGeminiSave, geminiDisplayValues, geminiInputValue, setOAuthStatus]);
-
-      useKeybinding(
-        'tabs:next',
-        () => {
-          const idx = GEMINI_FIELDS.indexOf(activeField);
-          if (idx < GEMINI_FIELDS.length - 1) {
-            setOAuthStatus(buildGeminiState(activeField, geminiInputValue, GEMINI_FIELDS[idx + 1]));
-            setGeminiInputValue(geminiDisplayValues[GEMINI_FIELDS[idx + 1]!] ?? '');
-            setGeminiInputCursorOffset((geminiDisplayValues[GEMINI_FIELDS[idx + 1]!] ?? '').length);
-          }
-        },
-        { context: 'FormField' },
-      );
-      useKeybinding(
-        'tabs:previous',
-        () => {
-          const idx = GEMINI_FIELDS.indexOf(activeField);
-          if (idx > 0) {
-            setOAuthStatus(buildGeminiState(activeField, geminiInputValue, GEMINI_FIELDS[idx - 1]));
-            setGeminiInputValue(geminiDisplayValues[GEMINI_FIELDS[idx - 1]!] ?? '');
-            setGeminiInputCursorOffset((geminiDisplayValues[GEMINI_FIELDS[idx - 1]!] ?? '').length);
-          }
-        },
-        { context: 'FormField' },
-      );
-      useKeybinding(
-        'confirm:no',
-        () => {
-          setOAuthStatus({ state: 'idle' });
-        },
-        { context: 'Confirmation' },
-      );
-
-      const geminiColumns = useTerminalSize().columns - 20;
-
-      const renderGeminiRow = (field: GeminiField, label: string, opts?: { mask?: boolean }) => {
-        const active = activeField === field;
-        const val = geminiDisplayValues[field];
-        return (
-          <Box>
-            <Text backgroundColor={active ? 'suggestion' : undefined} color={active ? 'inverseText' : undefined}>
-              {` ${label} `}
-            </Text>
-            <Text> </Text>
-            {active ? (
-              <TextInput
-                value={geminiInputValue}
-                onChange={setGeminiInputValue}
-                onSubmit={handleGeminiEnter}
-                cursorOffset={geminiInputCursorOffset}
-                onChangeCursorOffset={setGeminiInputCursorOffset}
-                columns={geminiColumns}
-                mask={opts?.mask ? '*' : undefined}
-                focus={true}
-              />
-            ) : val ? (
-              <Text color="success">
-                {opts?.mask ? val.slice(0, 8) + '\u00b7'.repeat(Math.max(0, val.length - 8)) : val}
-              </Text>
-            ) : null}
-          </Box>
-        );
-      };
-
-      return (
-        <Box flexDirection="column" gap={1}>
-          <Text bold>Gemini API Setup</Text>
-          <Text dimColor>
-            Configure a Gemini Generate Content compatible endpoint. Base URL is optional and defaults to Google&apos;s
-            v1beta API.
-          </Text>
-          <Box flexDirection="column" gap={1}>
-            {renderGeminiRow('base_url', 'Base URL ')}
-            {renderGeminiRow('api_key', 'API Key  ', { mask: true })}
-            {renderGeminiRow('haiku_model', 'Haiku    ')}
-            {renderGeminiRow('sonnet_model', 'Sonnet   ')}
-            {renderGeminiRow('opus_model', 'Opus     ')}
           </Box>
           <Text dimColor>↑↓/Tab to switch · Enter on last field to save · Esc to go back</Text>
         </Box>
@@ -1461,7 +1112,6 @@ function OAuthStatusMessage({
         }
         const baseUrl = resolveChinaProviderBaseURL(provider.id, accessMode);
         const env: Record<string, string | undefined> = {
-          OPENAI_AUTH_MODE: undefined,
           OPENAI_BASE_URL: baseUrl,
           OPENAI_API_KEY: chinaKeyValue.trim(),
           OPENAI_DEFAULT_SONNET_MODEL: modelId,
@@ -1487,10 +1137,9 @@ function OAuthStatusMessage({
               process.env[k] = v;
             }
           }
-          // Drop any cached OpenAI client and ChatGPT auth so the new
-          // provider/credentials take effect on the next request.
+          // Drop any cached OpenAI client so the new provider/credentials
+          // take effect on the next request.
           clearOpenAIClientCache();
-          void removeChatGPTAuth().catch(() => {});
           logEvent('tengu_china_login_success', {});
           setOAuthStatus({ state: 'success' });
           void onDone();

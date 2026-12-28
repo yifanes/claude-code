@@ -21,13 +21,6 @@ import { errorMessage } from './errors.js'
 import { getAPIProvider } from './model/providers.js'
 import { normalizeModelStringForAPI } from './model/model.js'
 import { getOpenAIClient } from '../services/api/openai/client.js'
-import { getGrokClient } from '../services/api/grok/client.js'
-import { isChatGPTAuthEnabled } from '../services/api/openai/chatgptAuth.js'
-import {
-  adaptResponsesStreamToAnthropic,
-  buildResponsesRequest,
-  createChatGPTResponsesStream,
-} from '../services/api/openai/responsesAdapter.js'
 import {
   formatOpenAIPromptCacheKey,
   getOfficialOpenAIPromptCacheKey,
@@ -37,10 +30,6 @@ import {
   resolveOpenAIModel,
   anthropicToolsToOpenAI,
   anthropicToolChoiceToOpenAI,
-  resolveGrokModel,
-  resolveGeminiModel,
-  anthropicToolsToGemini,
-  anthropicToolChoiceToGemini,
   normalizeOpenAIUsage,
 } from '@ant/model-provider'
 import type { SystemPrompt } from './systemPromptType.js'
@@ -147,7 +136,7 @@ function messageParamsToOpenAIRoleContent(
  * - Proper betas for the model
  * - API metadata
  * - Model string normalization (strips [1m] suffix for API)
- * - Third-party provider routing (OpenAI, Grok, Gemini)
+ * - Third-party provider routing (OpenAI-compatible)
  *
  * @example
  * // Permission explainer
@@ -179,11 +168,8 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
   } = opts
 
   const provider = getAPIProvider()
-  if (provider === 'openai' || provider === 'grok') {
+  if (provider === 'openai') {
     return sideQueryViaOpenAICompatible(opts)
-  }
-  if (provider === 'gemini') {
-    return sideQueryViaGemini(opts)
   }
 
   const client = await getAnthropicClient({
@@ -282,249 +268,11 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
 }
 
 /**
- * Collect Anthropic stream events from the ChatGPT Responses adapter into a
- * single BetaMessage for side-query callers (classifiers, explainers, etc.).
- */
-async function collectAnthropicStreamToBetaMessage(
-  stream: AsyncIterable<BetaRawMessageStreamEvent>,
-  fallbackModel: string,
-): Promise<BetaMessage> {
-  let messageId = `msg_side_${Date.now()}`
-  let model = fallbackModel
-  let stopReason: BetaMessage['stop_reason'] = 'end_turn'
-  let usage = {
-    input_tokens: 0,
-    output_tokens: 0,
-    cache_creation_input_tokens: 0,
-    cache_read_input_tokens: 0,
-  }
-  const contentBlocks: Record<number, Record<string, unknown>> = {}
-
-  for await (const event of stream) {
-    switch (event.type) {
-      case 'message_start': {
-        messageId = event.message.id
-        model = event.message.model || model
-        if (event.message.usage) {
-          usage = {
-            input_tokens: event.message.usage.input_tokens ?? 0,
-            output_tokens: event.message.usage.output_tokens ?? 0,
-            cache_creation_input_tokens:
-              event.message.usage.cache_creation_input_tokens ?? 0,
-            cache_read_input_tokens:
-              event.message.usage.cache_read_input_tokens ?? 0,
-          }
-        }
-        break
-      }
-      case 'content_block_start': {
-        const cb = event.content_block as unknown as Record<string, unknown>
-        if (cb.type === 'tool_use') {
-          contentBlocks[event.index] = { ...cb, input: '' }
-        } else if (cb.type === 'text') {
-          contentBlocks[event.index] = { ...cb, text: '' }
-        } else if (cb.type === 'thinking') {
-          contentBlocks[event.index] = {
-            ...cb,
-            thinking: '',
-            signature: '',
-          }
-        } else {
-          contentBlocks[event.index] = { ...cb }
-        }
-        break
-      }
-      case 'content_block_delta': {
-        const block = contentBlocks[event.index]
-        if (!block) break
-        const delta = event.delta as {
-          type: string
-          text?: string
-          partial_json?: string
-          thinking?: string
-          signature?: string
-        }
-        if (delta.type === 'text_delta') {
-          block.text = String(block.text ?? '') + String(delta.text ?? '')
-        } else if (delta.type === 'input_json_delta') {
-          block.input =
-            String(block.input ?? '') + String(delta.partial_json ?? '')
-        } else if (delta.type === 'thinking_delta') {
-          block.thinking =
-            String(block.thinking ?? '') + String(delta.thinking ?? '')
-        } else if (delta.type === 'signature_delta') {
-          block.signature = delta.signature
-        }
-        break
-      }
-      case 'message_delta': {
-        const delta = event.delta as {
-          stop_reason?: BetaMessage['stop_reason']
-        }
-        if (delta.stop_reason != null) {
-          stopReason = delta.stop_reason
-        }
-        const deltaUsage = (
-          event as {
-            usage?: {
-              input_tokens?: number
-              output_tokens?: number
-              cache_creation_input_tokens?: number
-              cache_read_input_tokens?: number
-            }
-          }
-        ).usage
-        if (deltaUsage) {
-          if (typeof deltaUsage.input_tokens === 'number') {
-            usage.input_tokens = deltaUsage.input_tokens
-          }
-          if (typeof deltaUsage.output_tokens === 'number') {
-            usage.output_tokens = deltaUsage.output_tokens
-          }
-          if (
-            typeof deltaUsage.cache_creation_input_tokens === 'number' &&
-            deltaUsage.cache_creation_input_tokens > 0
-          ) {
-            usage.cache_creation_input_tokens =
-              deltaUsage.cache_creation_input_tokens
-          }
-          if (
-            typeof deltaUsage.cache_read_input_tokens === 'number' &&
-            deltaUsage.cache_read_input_tokens > 0
-          ) {
-            usage.cache_read_input_tokens = deltaUsage.cache_read_input_tokens
-          }
-        }
-        break
-      }
-      default:
-        break
-    }
-  }
-
-  const content = Object.keys(contentBlocks)
-    .map(Number)
-    .sort((a, b) => a - b)
-    .map(index => {
-      const block = contentBlocks[index]!
-      if (block.type === 'tool_use') {
-        const rawInput = block.input
-        let parsed: unknown = {}
-        if (typeof rawInput === 'string' && rawInput.length > 0) {
-          try {
-            parsed = JSON.parse(rawInput)
-          } catch {
-            parsed = {}
-          }
-        } else if (rawInput && typeof rawInput === 'object') {
-          parsed = rawInput
-        }
-        return {
-          type: 'tool_use' as const,
-          id: String(block.id ?? `toolu_${index}`),
-          name: String(block.name ?? ''),
-          input: parsed,
-        }
-      }
-      if (block.type === 'thinking') {
-        return {
-          type: 'thinking' as const,
-          thinking: String(block.thinking ?? ''),
-          signature: String(block.signature ?? ''),
-        }
-      }
-      return {
-        type: 'text' as const,
-        text: String(block.text ?? ''),
-      }
-    })
-
-  // Forced tool_choice classifiers care about tool_use blocks, not stop_reason
-  // from the Responses adapter (which often reports end_turn even with tools).
-  if (content.some(b => b.type === 'tool_use') && stopReason === 'end_turn') {
-    stopReason = 'tool_use'
-  }
-
-  return {
-    id: messageId,
-    type: 'message',
-    role: 'assistant',
-    content: content as BetaMessage['content'],
-    model,
-    stop_reason: stopReason,
-    stop_sequence: null,
-    usage,
-  } as BetaMessage
-}
-
-/**
- * ChatGPT OAuth side query via the Codex Responses API.
- *
- * Must not use getOpenAIClient() — that path only reads OPENAI_API_KEY and
- * yields 401 under OPENAI_AUTH_MODE=chatgpt (no API key configured).
- */
-async function sideQueryViaChatGPTResponses(
-  opts: SideQueryOptions,
-  openaiModel: string,
-  openaiMessages: Array<{
-    role: 'system' | 'user' | 'assistant'
-    content: string
-  }>,
-  openaiTools: unknown[] | undefined,
-  openaiToolChoice: unknown,
-): Promise<BetaMessage> {
-  const start = Date.now()
-  const request = buildResponsesRequest({
-    model: openaiModel,
-    messages: openaiMessages,
-    tools: openaiTools ?? [],
-    toolChoice: openaiToolChoice,
-    promptCacheKey: formatOpenAIPromptCacheKey(getSessionId()),
-  })
-
-  const rawStream = await createChatGPTResponsesStream({
-    request,
-    signal: opts.signal ?? new AbortController().signal,
-  })
-  const adapted = adaptResponsesStreamToAnthropic(rawStream, openaiModel)
-  const betaMessage = await collectAnthropicStreamToBetaMessage(
-    adapted,
-    openaiModel,
-  )
-
-  const now = Date.now()
-  const lastCompletion = getLastApiCompletionTimestamp()
-  logEvent('tengu_api_success', {
-    requestId:
-      betaMessage.id as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    querySource:
-      opts.querySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    model:
-      openaiModel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    inputTokens: betaMessage.usage.input_tokens,
-    outputTokens: betaMessage.usage.output_tokens,
-    cachedInputTokens: betaMessage.usage.cache_read_input_tokens ?? 0,
-    uncachedInputTokens: betaMessage.usage.input_tokens,
-    durationMsIncludingRetries: now - start,
-    timeSinceLastApiCallMs:
-      lastCompletion !== null ? now - lastCompletion : undefined,
-  })
-  setLastApiCompletionTimestamp(now)
-
-  return betaMessage
-}
-
-/**
- * OpenAI-compatible side query for OpenAI and Grok providers.
- * Both use the OpenAI SDK with different base URLs.
+ * OpenAI-compatible side query.
  *
  * Converts Anthropic-format params to OpenAI Chat Completions, sends a
  * non-streaming request, and wraps the response back into a BetaMessage
  * shape so callers remain provider-agnostic.
- *
- * When OPENAI_AUTH_MODE=chatgpt, OpenAI side queries use the ChatGPT OAuth
- * Responses API path (same auth/transport as the main loop) instead of the
- * API-key Chat Completions client.
  *
  * Supports tools and tool_choice for structured output (e.g. yoloClassifier,
  * permissionExplainer).
@@ -545,12 +293,7 @@ async function sideQueryViaOpenAICompatible(
 
   const provider = getAPIProvider()
   const normalizedModel = normalizeModelStringForAPI(model)
-
-  // Resolve model name per provider
-  const openaiModel =
-    provider === 'grok'
-      ? resolveGrokModel(normalizedModel)
-      : resolveOpenAIModel(normalizedModel)
+  const openaiModel = resolveOpenAIModel(normalizedModel)
 
   // Build system prompt text
   const systemText = extractSystemText(system)
@@ -574,23 +317,9 @@ async function sideQueryViaOpenAICompatible(
     ? anthropicToolChoiceToOpenAI(tool_choice)
     : undefined
 
-  // ChatGPT subscription auth: use Responses API + OAuth, never empty API key.
-  if (provider === 'openai' && isChatGPTAuthEnabled()) {
-    return sideQueryViaChatGPTResponses(
-      opts,
-      openaiModel,
-      openaiMessages,
-      openaiTools,
-      openaiToolChoice,
-    )
-  }
-
-  // API-key / OpenAI-compatible / Grok: Chat Completions
-  // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents
-  const client: import('openai').default =
-    provider === 'grok'
-      ? getGrokClient({ maxRetries: opts.maxRetries ?? 2 })
-      : getOpenAIClient({ maxRetries: opts.maxRetries ?? 2 })
+  const client: import('openai').default = getOpenAIClient({
+    maxRetries: opts.maxRetries ?? 2,
+  })
 
   const start = Date.now()
 
@@ -703,203 +432,5 @@ async function sideQueryViaOpenAICompatible(
     stop_reason: stopReason as BetaMessage['stop_reason'],
     stop_sequence: null,
     usage,
-  } as BetaMessage
-}
-
-/**
- * Gemini side query. Converts Anthropic-format params to Gemini
- * generateContent format, sends a non-streaming request via fetch,
- * and wraps the response back into a BetaMessage shape.
- */
-async function sideQueryViaGemini(
-  opts: SideQueryOptions,
-): Promise<BetaMessage> {
-  const {
-    model,
-    system,
-    messages,
-    tools,
-    tool_choice,
-    max_tokens = 1024,
-    temperature,
-    signal,
-  } = opts
-
-  const normalizedModel = normalizeModelStringForAPI(model)
-  const geminiModel = resolveGeminiModel(normalizedModel)
-
-  // Build Gemini contents from Anthropic MessageParam[]
-  const contents: Array<{
-    role: 'user' | 'model'
-    parts: Array<{ text: string }>
-  }> = []
-  for (const m of messages) {
-    if (m.role !== 'user' && m.role !== 'assistant') continue
-    const text =
-      typeof m.content === 'string'
-        ? m.content
-        : Array.isArray(m.content)
-          ? m.content
-              .filter(
-                (b): b is { type: 'text'; text: string } => b.type === 'text',
-              )
-              .map(b => b.text)
-              .join('\n')
-          : ''
-    if (text) {
-      contents.push({
-        role: m.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text }],
-      })
-    }
-  }
-
-  // Build system instruction
-  const systemText = extractSystemText(system)
-  const systemInstruction = systemText
-    ? { parts: [{ text: systemText }] }
-    : undefined
-
-  // Convert tools and tool_choice
-  const geminiTools =
-    tools && tools.length > 0
-      ? anthropicToolsToGemini(tools as BetaToolUnion[])
-      : undefined
-  const geminiToolConfig = tool_choice
-    ? anthropicToolChoiceToGemini(tool_choice)
-    : undefined
-
-  const baseUrl = (
-    process.env.GEMINI_BASE_URL ||
-    'https://generativelanguage.googleapis.com/v1beta'
-  ).replace(/\/+$/, '')
-  const modelPath = geminiModel.startsWith('models/')
-    ? geminiModel
-    : `models/${geminiModel}`
-  const url = `${baseUrl}/${modelPath}:generateContent`
-
-  const body: Record<string, unknown> = {
-    contents,
-    ...(systemInstruction && { systemInstruction }),
-    ...(geminiTools && geminiTools.length > 0 && { tools: geminiTools }),
-    ...(geminiToolConfig && {
-      toolConfig: { functionCallingConfig: geminiToolConfig },
-    }),
-    ...(temperature !== undefined && {
-      generationConfig: { temperature },
-    }),
-    ...(max_tokens !== undefined && {
-      generationConfig: {
-        ...(temperature !== undefined && { temperature }),
-        maxOutputTokens: max_tokens,
-      },
-    }),
-  }
-
-  // Merge generationConfig if both temperature and max_tokens are set
-  if (temperature !== undefined && max_tokens !== undefined) {
-    body.generationConfig = { temperature, maxOutputTokens: max_tokens }
-  }
-
-  const start = Date.now()
-
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': process.env.GEMINI_API_KEY || '',
-    },
-    body: JSON.stringify(body),
-    signal,
-  })
-
-  if (!res.ok) {
-    const errorBody = await res.text()
-    throw new Error(
-      `Gemini API request failed (${res.status} ${res.statusText}): ${errorBody || 'empty response body'}`,
-    )
-  }
-
-  const geminiResponse = (await res.json()) as {
-    candidates?: Array<{
-      content?: {
-        role?: string
-        parts?: Array<{
-          text?: string
-          functionCall?: { name?: string; args?: Record<string, unknown> }
-        }>
-      }
-      finishReason?: string
-    }>
-    usageMetadata?: {
-      promptTokenCount?: number
-      candidatesTokenCount?: number
-      totalTokenCount?: number
-    }
-    id?: string
-  }
-
-  // Build content blocks from Gemini response
-  const contentBlocks: Array<
-    | { type: 'text'; text: string }
-    | { type: 'tool_use'; id: string; name: string; input: unknown }
-  > = []
-
-  const candidate = geminiResponse.candidates?.[0]
-  const parts = candidate?.content?.parts
-  if (parts) {
-    for (const part of parts) {
-      if (part.text) {
-        contentBlocks.push({ type: 'text', text: part.text })
-      }
-      if (part.functionCall) {
-        contentBlocks.push({
-          type: 'tool_use',
-          id: `toolu_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-          name: part.functionCall.name ?? '',
-          input: part.functionCall.args ?? {},
-        })
-      }
-    }
-  }
-
-  const now = Date.now()
-  const lastCompletion = getLastApiCompletionTimestamp()
-  logEvent('tengu_api_success', {
-    requestId: (geminiResponse.id ??
-      '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    querySource:
-      opts.querySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    model:
-      geminiModel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    inputTokens: geminiResponse.usageMetadata?.promptTokenCount ?? 0,
-    outputTokens: geminiResponse.usageMetadata?.candidatesTokenCount ?? 0,
-    cachedInputTokens: 0,
-    uncachedInputTokens: geminiResponse.usageMetadata?.promptTokenCount ?? 0,
-    durationMsIncludingRetries: now - start,
-    timeSinceLastApiCallMs:
-      lastCompletion !== null ? now - lastCompletion : undefined,
-  })
-  setLastApiCompletionTimestamp(now)
-
-  const stopReason =
-    candidate?.finishReason === 'STOP'
-      ? 'end_turn'
-      : candidate?.finishReason === 'MAX_TOKENS'
-        ? 'max_tokens'
-        : 'end_turn'
-
-  return {
-    id: geminiResponse.id ?? `gemini_${Date.now()}`,
-    type: 'message',
-    role: 'assistant',
-    content: contentBlocks as BetaMessage['content'],
-    model: geminiModel,
-    stop_reason: stopReason as BetaMessage['stop_reason'],
-    stop_sequence: null,
-    usage: {
-      input_tokens: geminiResponse.usageMetadata?.promptTokenCount ?? 0,
-      output_tokens: geminiResponse.usageMetadata?.candidatesTokenCount ?? 0,
-    },
   } as BetaMessage
 }

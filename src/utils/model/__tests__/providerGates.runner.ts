@@ -31,16 +31,10 @@ const isolatedEnvKeys = [
   'CLAUDE_CODE_OAUTH_TOKEN',
   'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR',
   'CLAUDE_CODE_SIMPLE',
-  'CLAUDE_CODE_USE_BEDROCK',
-  'CLAUDE_CODE_USE_FOUNDRY',
-  'CLAUDE_CODE_USE_GEMINI',
-  'CLAUDE_CODE_USE_GROK',
   'CLAUDE_CODE_USE_OPENAI',
-  'CLAUDE_CODE_USE_VERTEX',
   'DISABLE_INSTALL_GITHUB_APP_COMMAND',
   'DISABLE_LOGIN_COMMAND',
   'DISABLE_LOGOUT_COMMAND',
-  'GEMINI_BASE_URL',
   'OPENAI_BASE_URL',
 ] as const
 
@@ -81,14 +75,7 @@ const { default: installGitHubApp } = await import(
   '../../../commands/install-github-app/index.js'
 )
 
-const envProviderCases = [
-  ['CLAUDE_CODE_USE_BEDROCK', 'bedrock'],
-  ['CLAUDE_CODE_USE_VERTEX', 'vertex'],
-  ['CLAUDE_CODE_USE_FOUNDRY', 'foundry'],
-  ['CLAUDE_CODE_USE_OPENAI', 'openai'],
-  ['CLAUDE_CODE_USE_GEMINI', 'gemini'],
-  ['CLAUDE_CODE_USE_GROK', 'grok'],
-] as const
+const envProviderCases = [['CLAUDE_CODE_USE_OPENAI', 'openai']] as const
 
 beforeEach(() => {
   clearIsolatedEnv()
@@ -104,7 +91,7 @@ afterAll(() => {
 })
 
 describe('Console command availability', () => {
-  for (const modelType of ['openai', 'gemini', 'grok'] as const) {
+  for (const modelType of ['openai'] as const) {
     test(`rejects settings modelType=${modelType}`, () => {
       setModelType(modelType)
 
@@ -130,7 +117,7 @@ describe('Console command availability', () => {
 })
 
 describe('Anthropic auth provider gate', () => {
-  for (const modelType of ['openai', 'gemini', 'grok'] as const) {
+  for (const modelType of ['openai'] as const) {
     test(`disables Anthropic auth for settings modelType=${modelType}`, () => {
       setModelType(modelType)
       expect(isAnthropicAuthEnabled()).toBe(false)
@@ -144,7 +131,7 @@ describe('Anthropic auth provider gate', () => {
     })
   }
 
-  for (const envKey of ['OPENAI_BASE_URL', 'GEMINI_BASE_URL'] as const) {
+  for (const envKey of ['OPENAI_BASE_URL'] as const) {
     test(`disables Anthropic auth for ${envKey}`, () => {
       process.env[envKey] = 'https://provider-gates.invalid'
       expect(isAnthropicAuthEnabled()).toBe(false)
@@ -158,7 +145,7 @@ describe('Anthropic auth provider gate', () => {
 })
 
 describe('environment-only third-party compatibility gate', () => {
-  for (const modelType of ['openai', 'gemini', 'grok'] as const) {
+  for (const modelType of ['openai'] as const) {
     test(`ignores settings modelType=${modelType}`, () => {
       setModelType(modelType)
 
@@ -206,7 +193,7 @@ async function captureAuthStatus() {
 }
 
 describe('auth status provider reporting', () => {
-  for (const modelType of ['openai', 'gemini', 'grok'] as const) {
+  for (const modelType of ['openai'] as const) {
     test(`reports settings modelType=${modelType} as third_party`, async () => {
       setModelType(modelType)
       process.env.CLAUDE_CODE_OAUTH_TOKEN = 'provider-gates-test-token'
@@ -247,7 +234,7 @@ describe('auth status provider reporting', () => {
 })
 
 describe('login and logout visibility', () => {
-  for (const modelType of ['openai', 'gemini', 'grok'] as const) {
+  for (const modelType of ['openai'] as const) {
     test(`keeps both commands visible for settings modelType=${modelType}`, async () => {
       setModelType(modelType)
       process.env.CLAUDE_CODE_OAUTH_TOKEN = 'provider-gates-test-token'

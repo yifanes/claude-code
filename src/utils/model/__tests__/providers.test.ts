@@ -18,40 +18,12 @@ import {
 function getAPIProviderTest(settings: { modelType?: string }): APIProvider {
   const modelType = settings.modelType
   if (modelType === 'openai') return 'openai'
-  if (modelType === 'gemini') return 'gemini'
-  if (modelType === 'grok') return 'grok'
-
-  if (
-    process.env.CLAUDE_CODE_USE_BEDROCK === '1' ||
-    process.env.CLAUDE_CODE_USE_BEDROCK === 'true'
-  )
-    return 'bedrock'
-  if (
-    process.env.CLAUDE_CODE_USE_VERTEX === '1' ||
-    process.env.CLAUDE_CODE_USE_VERTEX === 'true'
-  )
-    return 'vertex'
-  if (
-    process.env.CLAUDE_CODE_USE_FOUNDRY === '1' ||
-    process.env.CLAUDE_CODE_USE_FOUNDRY === 'true'
-  )
-    return 'foundry'
 
   if (
     process.env.CLAUDE_CODE_USE_OPENAI === '1' ||
     process.env.CLAUDE_CODE_USE_OPENAI === 'true'
   )
     return 'openai'
-  if (
-    process.env.CLAUDE_CODE_USE_GEMINI === '1' ||
-    process.env.CLAUDE_CODE_USE_GEMINI === 'true'
-  )
-    return 'gemini'
-  if (
-    process.env.CLAUDE_CODE_USE_GROK === '1' ||
-    process.env.CLAUDE_CODE_USE_GROK === 'true'
-  )
-    return 'grok'
 
   return 'firstParty'
 }
@@ -61,20 +33,13 @@ describe('isThirdPartyAPIProvider', () => {
     expect(isThirdPartyAPIProvider('firstParty')).toBe(false)
   })
 
-  for (const provider of [
-    'bedrock',
-    'vertex',
-    'foundry',
-    'openai',
-    'gemini',
-    'grok',
-  ] as const satisfies readonly APIProvider[]) {
+  for (const provider of ['openai'] as const satisfies readonly APIProvider[]) {
     test(`returns true for ${provider}`, () => {
       expect(isThirdPartyAPIProvider(provider)).toBe(true)
     })
   }
 
-  for (const modelType of ['openai', 'gemini', 'grok'] as const) {
+  for (const modelType of ['openai'] as const) {
     test(`classifies settings modelType=${modelType} as third-party`, () => {
       expect(isThirdPartyAPIProvider(getAPIProviderTest({ modelType }))).toBe(
         true,
@@ -99,16 +64,7 @@ function isFirstPartyAnthropicBaseUrlTest(): boolean {
 }
 
 describe('getAPIProvider', () => {
-  const envKeys = [
-    'CLAUDE_CODE_USE_GEMINI',
-    'CLAUDE_CODE_USE_BEDROCK',
-    'CLAUDE_CODE_USE_VERTEX',
-    'CLAUDE_CODE_USE_FOUNDRY',
-    'CLAUDE_CODE_USE_OPENAI',
-    'CLAUDE_CODE_USE_GROK',
-    'OPENAI_BASE_URL',
-    'GEMINI_BASE_URL',
-  ] as const
+  const envKeys = ['CLAUDE_CODE_USE_OPENAI', 'OPENAI_BASE_URL'] as const
   const savedEnv: Record<string, string | undefined> = {}
 
   beforeEach(() => {
@@ -132,33 +88,15 @@ describe('getAPIProvider', () => {
     expect(getAPIProviderTest({})).toBe('firstParty')
   })
 
-  test('returns "gemini" when modelType is gemini', () => {
-    expect(getAPIProviderTest({ modelType: 'gemini' })).toBe('gemini')
+  test('returns "openai" when modelType is openai', () => {
+    expect(getAPIProviderTest({ modelType: 'openai' })).toBe('openai')
   })
 
   test('modelType takes precedence over environment variables', () => {
-    process.env.CLAUDE_CODE_USE_BEDROCK = '1'
-    expect(getAPIProviderTest({ modelType: 'gemini' })).toBe('gemini')
-  })
-
-  test('returns "gemini" when CLAUDE_CODE_USE_GEMINI is set', () => {
-    process.env.CLAUDE_CODE_USE_GEMINI = '1'
-    expect(getAPIProviderTest({})).toBe('gemini')
-  })
-
-  test('returns "bedrock" when CLAUDE_CODE_USE_BEDROCK is set', () => {
-    process.env.CLAUDE_CODE_USE_BEDROCK = '1'
-    expect(getAPIProviderTest({})).toBe('bedrock')
-  })
-
-  test('returns "vertex" when CLAUDE_CODE_USE_VERTEX is set', () => {
-    process.env.CLAUDE_CODE_USE_VERTEX = '1'
-    expect(getAPIProviderTest({})).toBe('vertex')
-  })
-
-  test('returns "foundry" when CLAUDE_CODE_USE_FOUNDRY is set', () => {
-    process.env.CLAUDE_CODE_USE_FOUNDRY = '1'
-    expect(getAPIProviderTest({})).toBe('foundry')
+    process.env.CLAUDE_CODE_USE_OPENAI = '1'
+    expect(getAPIProviderTest({ modelType: 'openai' })).toBe('openai')
+    delete process.env.CLAUDE_CODE_USE_OPENAI
+    expect(getAPIProviderTest({ modelType: 'openai' })).toBe('openai')
   })
 
   test('returns "openai" when CLAUDE_CODE_USE_OPENAI is set', () => {
@@ -166,42 +104,18 @@ describe('getAPIProvider', () => {
     expect(getAPIProviderTest({})).toBe('openai')
   })
 
-  test('returns "grok" when CLAUDE_CODE_USE_GROK is set', () => {
-    process.env.CLAUDE_CODE_USE_GROK = '1'
-    expect(getAPIProviderTest({})).toBe('grok')
-  })
-
-  test('bedrock takes precedence over gemini', () => {
-    process.env.CLAUDE_CODE_USE_BEDROCK = '1'
-    process.env.CLAUDE_CODE_USE_GEMINI = '1'
-    expect(getAPIProviderTest({})).toBe('bedrock')
-  })
-
-  test('bedrock takes precedence over vertex', () => {
-    process.env.CLAUDE_CODE_USE_BEDROCK = '1'
-    process.env.CLAUDE_CODE_USE_VERTEX = '1'
-    expect(getAPIProviderTest({})).toBe('bedrock')
-  })
-
-  test('bedrock wins when all three env vars are set', () => {
-    process.env.CLAUDE_CODE_USE_BEDROCK = '1'
-    process.env.CLAUDE_CODE_USE_VERTEX = '1'
-    process.env.CLAUDE_CODE_USE_FOUNDRY = '1'
-    expect(getAPIProviderTest({})).toBe('bedrock')
-  })
-
   test('"true" is truthy', () => {
-    process.env.CLAUDE_CODE_USE_BEDROCK = 'true'
-    expect(getAPIProviderTest({})).toBe('bedrock')
+    process.env.CLAUDE_CODE_USE_OPENAI = 'true'
+    expect(getAPIProviderTest({})).toBe('openai')
   })
 
   test('"0" is not truthy', () => {
-    process.env.CLAUDE_CODE_USE_BEDROCK = '0'
+    process.env.CLAUDE_CODE_USE_OPENAI = '0'
     expect(getAPIProviderTest({})).toBe('firstParty')
   })
 
   test('empty string is not truthy', () => {
-    process.env.CLAUDE_CODE_USE_BEDROCK = ''
+    process.env.CLAUDE_CODE_USE_OPENAI = ''
     expect(getAPIProviderTest({})).toBe('firstParty')
   })
 })

@@ -65,23 +65,7 @@ describe('getDefaultOpusModel', () => {
     expect(getDefaultOpusModel()).toBe(ALL_MODEL_CONFIGS.opus47.firstParty)
   })
 
-  test('returns Opus 4.7 for bedrock (3P no longer lags)', () => {
-    process.env.CLAUDE_CODE_USE_BEDROCK = '1'
-    expect(getDefaultOpusModel()).toBe(ALL_MODEL_CONFIGS.opus47.bedrock)
-  })
-
-  test('returns Opus 4.7 for vertex (3P no longer lags)', () => {
-    process.env.CLAUDE_CODE_USE_VERTEX = '1'
-    expect(getDefaultOpusModel()).toBe(ALL_MODEL_CONFIGS.opus47.vertex)
-  })
-
-  test('returns Opus 4.7 for foundry (3P no longer lags)', () => {
-    process.env.CLAUDE_CODE_USE_FOUNDRY = '1'
-    expect(getDefaultOpusModel()).toBe(ALL_MODEL_CONFIGS.opus47.foundry)
-  })
-
-  test('honors ANTHROPIC_DEFAULT_OPUS_MODEL env override (any provider)', () => {
-    process.env.CLAUDE_CODE_USE_BEDROCK = '1'
+  test('honors ANTHROPIC_DEFAULT_OPUS_MODEL env override', () => {
     process.env.ANTHROPIC_DEFAULT_OPUS_MODEL = 'claude-opus-4-1-custom'
     expect(getDefaultOpusModel()).toBe('claude-opus-4-1-custom')
   })
@@ -131,13 +115,6 @@ describe('getOpus46Option', () => {
     const opt = getOpus46Option(false)
     expect(opt.description).toContain('Previous generation')
     expect(opt.description).not.toContain('Legacy')
-  })
-
-  test('bedrock: value is canonical opus46 string (unchanged behavior)', () => {
-    process.env.CLAUDE_CODE_USE_BEDROCK = '1'
-    const opt = getOpus46Option(false)
-    expect(opt.value).toBe(getModelStrings().opus46)
-    expect(opt.value).toBe(ALL_MODEL_CONFIGS.opus46.bedrock)
   })
 
   test('option has descriptionForModel that mentions Opus 4.6', () => {

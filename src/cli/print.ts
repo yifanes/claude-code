@@ -185,7 +185,6 @@ import { OAuthService } from 'src/services/oauth/index.js'
 import { installOAuthTokens } from 'src/cli/handlers/auth.js'
 import { getAPIProvider } from 'src/utils/model/providers.js'
 import type { HookCallbackMatcher } from 'src/types/hooks.js'
-import { AwsAuthStatusManager } from 'src/utils/awsAuthStatusManager.js'
 import type { HookEvent } from 'src/entrypoints/agentSdkTypes.js'
 import {
   registerHookCallbacks,
@@ -480,7 +479,6 @@ export async function runHeadless(
     includePartialMessages: boolean | undefined
     forkSession: boolean | undefined
     rewindFiles: string | undefined
-    enableAuthStatus: boolean | undefined
     agent: string | undefined
     workload: string | undefined
     setupTrigger?: 'init' | 'maintenance' | undefined
@@ -1002,7 +1000,6 @@ function runHeadlessStreaming(
     fallbackModel: string | undefined
     replayUserMessages?: boolean | undefined
     includePartialMessages?: boolean | undefined
-    enableAuthStatus?: boolean | undefined
     agent?: string | undefined
     setSDKStatus?: (status: SDKStatus) => void
     promptSuggestions?: boolean | undefined
@@ -1108,22 +1105,6 @@ function runHeadlessStreaming(
     lastEmitted: null,
     pendingSuggestion: null,
     pendingLastEmittedEntry: null,
-  }
-
-  // Set up AWS auth status listener if enabled
-  let unsubscribeAuthStatus: (() => void) | undefined
-  if (options.enableAuthStatus) {
-    const authStatusManager = AwsAuthStatusManager.getInstance()
-    unsubscribeAuthStatus = authStatusManager.subscribe(status => {
-      output.enqueue({
-        type: 'auth_status',
-        isAuthenticating: status.isAuthenticating,
-        output: status.output,
-        error: status.error,
-        uuid: randomUUID(),
-        session_id: getSessionId(),
-      })
-    })
   }
 
   // Set up rate limit status listener to emit SDKRateLimitEvent for all status changes.
@@ -2747,7 +2728,6 @@ function runHeadlessStreaming(
         suggestionState.abortController = null
         await finalizePendingAsyncHooks()
         unsubscribeSkillChanges()
-        unsubscribeAuthStatus?.()
         statusListeners.delete(rateLimitListener)
         output.done()
       }
@@ -3017,7 +2997,6 @@ function runHeadlessStreaming(
             commands,
             modelInfos,
             structuredIO,
-            !!options.enableAuthStatus,
             options,
             agents,
             getAppState,
@@ -4270,7 +4249,6 @@ function runHeadlessStreaming(
       suggestionState.abortController = null
       await finalizePendingAsyncHooks()
       unsubscribeSkillChanges()
-      unsubscribeAuthStatus?.()
       statusListeners.delete(rateLimitListener)
       output.done()
     }
@@ -4478,7 +4456,6 @@ async function handleInitializeRequest(
   commands: Command[],
   modelInfos: ModelInfo[],
   structuredIO: StructuredIO,
-  enableAuthStatus: boolean,
   options: {
     systemPrompt: string | undefined
     appendSystemPrompt: string | undefined
@@ -4641,24 +4618,6 @@ async function handleInitializeRequest(
       response: initResponse,
     },
   })
-
-  // After the initialize message, check the auth status-
-  // This will get notified of changes, but we also want to send the
-  // initial state.
-  if (enableAuthStatus) {
-    const authStatusManager = AwsAuthStatusManager.getInstance()
-    const status = authStatusManager.getStatus()
-    if (status) {
-      output.enqueue({
-        type: 'auth_status',
-        isAuthenticating: status.isAuthenticating,
-        output: status.output,
-        error: status.error,
-        uuid: randomUUID(),
-        session_id: getSessionId(),
-      })
-    }
-  }
 }
 
 async function handleRewindFiles(

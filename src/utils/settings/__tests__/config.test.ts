@@ -468,9 +468,24 @@ describe('formatZodError', () => {
   })
 })
 
-describe('gemini settings', () => {
-  test('accepts gemini modelType', () => {
-    const result = SettingsSchema().safeParse({ modelType: 'gemini' })
-    expect(result.success).toBe(true)
+describe('modelType settings', () => {
+  test('accepts anthropic and openai modelType', () => {
+    expect(SettingsSchema().safeParse({ modelType: 'anthropic' }).success).toBe(
+      true,
+    )
+    expect(SettingsSchema().safeParse({ modelType: 'openai' }).success).toBe(
+      true,
+    )
+  })
+  test('rejects removed provider modelTypes', () => {
+    for (const modelType of [
+      'gemini',
+      'grok',
+      'bedrock',
+      'vertex',
+      'foundry',
+    ]) {
+      expect(SettingsSchema().safeParse({ modelType }).success).toBe(false)
+    }
   })
 })

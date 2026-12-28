@@ -61,13 +61,7 @@ import {
 import { isAgentSwarmsEnabled } from './utils/agentSwarmsEnabled.js';
 import { count, uniq } from './utils/array.js';
 import { installAsciicastRecorder } from './utils/asciicast.js';
-import {
-  getSubscriptionType,
-  isClaudeAISubscriber,
-  prefetchAwsCredentialsAndBedRockInfoIfSafe,
-  prefetchGcpCredentialsIfSafe,
-  validateForceLoginOrg,
-} from './utils/auth.js';
+import { getSubscriptionType, isClaudeAISubscriber, validateForceLoginOrg } from './utils/auth.js';
 import {
   checkHasTrustDialogAccepted,
   getGlobalConfig,
@@ -477,12 +471,6 @@ export function startDeferredPrefetches(): void {
   void getUserContext();
   prefetchSystemContextIfSafe();
   void getRelevantTips();
-  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK) && !isEnvTruthy(process.env.CLAUDE_CODE_SKIP_BEDROCK_AUTH)) {
-    void prefetchAwsCredentialsAndBedRockInfoIfSafe();
-  }
-  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX) && !isEnvTruthy(process.env.CLAUDE_CODE_SKIP_VERTEX_AUTH)) {
-    void prefetchGcpCredentialsIfSafe();
-  }
   void countFilesRoundedRg(getCwd(), AbortSignal.timeout(3000), []);
 
   void refreshModelCapabilities();
@@ -1050,7 +1038,6 @@ async function run(): Promise<CommanderCommand> {
       'Re-emit user messages from stdin back on stdout for acknowledgment (only works with --input-format=stream-json and --output-format=stream-json)',
       () => true,
     )
-    .addOption(new Option('--enable-auth-status', 'Enable auth status messages in SDK mode').default(false).hideHelp())
     .option(
       '--allowedTools, --allowed-tools <tools...>',
       'Comma or space-separated list of tool names to allow (e.g. "Bash(git:*) Edit")',
@@ -3059,7 +3046,6 @@ async function run(): Promise<CommanderCommand> {
             forkSession: options.forkSession || false,
             resumeSessionAt: options.resumeSessionAt || undefined,
             rewindFiles: options.rewindFiles,
-            enableAuthStatus: options.enableAuthStatus,
             agent: agentCli,
             workload: options.workload,
             setupTrigger: setupTrigger ?? undefined,

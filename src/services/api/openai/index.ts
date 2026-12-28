@@ -21,7 +21,6 @@ import {
 } from '../thirdPartyRetry.js'
 import { getOpenAIClient } from './client.js'
 import {
-  formatOpenAIPromptCacheKey,
   getOfficialOpenAIPromptCacheKey,
   updateOpenAIUsage,
 } from './openaiShared.js'
@@ -32,13 +31,6 @@ import {
   anthropicToolsToOpenAI,
   anthropicToolChoiceToOpenAI,
 } from '@ant/model-provider'
-import { isChatGPTAuthEnabled } from './chatgptAuth.js'
-import {
-  adaptResponsesStreamToAnthropic,
-  buildResponsesRequest,
-  createChatGPTResponsesStream,
-  type ResponsesReasoningEffort,
-} from './responsesAdapter.js'
 import { normalizeMessagesForAPI } from '../../../utils/messages.js'
 import { toolToAPISchema } from '../../../utils/api.js'
 import {
@@ -76,30 +68,6 @@ import {
   isDeferredTool,
   SEARCH_EXTRA_TOOLS_TOOL_NAME,
 } from '@claude-code-best/builtin-tools/tools/SearchExtraToolsTool/prompt.js'
-
-function convertToResponsesReasoningEffort(
-  effortValue: unknown,
-): ResponsesReasoningEffort | undefined {
-  if (effortValue === 'low') return 'low'
-  if (effortValue === 'medium') return 'medium'
-  if (effortValue === 'high') return 'high'
-  if (effortValue === 'xhigh') return 'xhigh'
-  if (effortValue === 'max') return 'max'
-  if (typeof effortValue === 'number') return 'high'
-  return undefined
-}
-
-function getChatGPTResponsesReasoningEffort(
-  effortValue: unknown,
-): ResponsesReasoningEffort | undefined {
-  const envOverride = process.env.CLAUDE_CODE_EFFORT_LEVEL?.toLowerCase()
-  if (envOverride === 'auto' || envOverride === 'unset') return undefined
-  return (
-    convertToResponsesReasoningEffort(envOverride) ??
-    convertToResponsesReasoningEffort(effortValue) ??
-    'medium'
-  )
-}
 
 /**
  * Mirrors the Anthropic request path's deferred-tool announcement for OpenAI.
@@ -309,9 +277,6 @@ export async function* queryModelOpenAI(
     )
     const openaiTools = anthropicToolsToOpenAI(standardTools)
     const openaiToolChoice = anthropicToolChoiceToOpenAI(options.toolChoice)
-    const reasoningEffort = getChatGPTResponsesReasoningEffort(
-      options.effortValue,
-    )
 
     // 9. Log tool filtering details
     if (useSearchExtraTools) {
@@ -350,70 +315,47 @@ export async function* queryModelOpenAI(
       options.maxOutputTokensOverride,
     )
 
-    const useChatGPTResponses = isChatGPTAuthEnabled()
-    // OpenAI's official OAuth and API-key routes share the same prompt-cache
-    // contract. Scope the key to the real conversation so resumed turns stay
-    // sticky while unrelated sessions do not share a routing bucket. Generic
-    // compatible endpoints intentionally receive no OpenAI-specific fields.
+    // OpenAI's official API-key route scopes the prompt-cache key to the real
+    // conversation so resumed turns stay sticky while unrelated sessions do
+    // not share a routing bucket. Generic compatible endpoints intentionally
+    // receive no OpenAI-specific fields.
     const sessionId = getSessionId()
-    const sessionPromptCacheKey = formatOpenAIPromptCacheKey(sessionId)
-    const promptCacheKey = useChatGPTResponses
-      ? sessionPromptCacheKey
-      : getOfficialOpenAIPromptCacheKey(process.env.OPENAI_BASE_URL, sessionId)
+    const promptCacheKey = getOfficialOpenAIPromptCacheKey(
+      process.env.OPENAI_BASE_URL,
+      sessionId,
+    )
     const useOfficialOpenAICache = promptCacheKey !== undefined
 
     logForDebugging(
       `[OpenAI] Calling model=${openaiModel}, messages=${openaiMessages.length}, tools=${openaiTools.length}, thinking=${enableThinking}${promptCacheKey ? `, prompt_cache_key=${promptCacheKey}` : ''}`,
     )
 
-    // 11. Call OpenAI API with streaming. ChatGPT subscription auth uses the
-    // Codex Responses backend; API-key/OpenAI-compatible auth keeps the
-    // existing Chat Completions adapter.
-    const adaptedStream = useChatGPTResponses
-      ? adaptResponsesStreamToAnthropic(
-          await withThirdPartyRetry(
-            () =>
-              createChatGPTResponsesStream({
-                request: buildResponsesRequest({
-                  model: openaiModel,
-                  messages: openaiMessages,
-                  tools: openaiTools,
-                  toolChoice: openaiToolChoice,
-                  reasoningEffort,
-                  promptCacheKey: sessionPromptCacheKey,
-                }),
-                signal,
-                fetchOverride: options.fetchOverride as unknown as typeof fetch,
-              }),
-            { signal, providerName: 'OpenAI' },
+    // 11. Call the OpenAI-compatible Chat Completions API with streaming.
+    const adaptedStream = adaptOpenAIStreamToAnthropic(
+      await withThirdPartyRetry(
+        () =>
+          getOpenAIClient({
+            maxRetries: 0,
+            fetchOverride: options.fetchOverride as unknown as typeof fetch,
+            source: options.querySource,
+          }).chat.completions.create(
+            buildOpenAIRequestBody({
+              model: openaiModel,
+              messages: openaiMessages,
+              tools: openaiTools,
+              toolChoice: openaiToolChoice,
+              enableThinking,
+              maxTokens,
+              temperatureOverride: options.temperatureOverride,
+              promptCacheKey,
+            }),
+            { signal },
           ),
-          openaiModel,
-        )
-      : adaptOpenAIStreamToAnthropic(
-          await withThirdPartyRetry(
-            () =>
-              getOpenAIClient({
-                maxRetries: 0,
-                fetchOverride: options.fetchOverride as unknown as typeof fetch,
-                source: options.querySource,
-              }).chat.completions.create(
-                buildOpenAIRequestBody({
-                  model: openaiModel,
-                  messages: openaiMessages,
-                  tools: openaiTools,
-                  toolChoice: openaiToolChoice,
-                  enableThinking,
-                  maxTokens,
-                  temperatureOverride: options.temperatureOverride,
-                  promptCacheKey,
-                }),
-                { signal },
-              ),
-            { signal, providerName: 'OpenAI' },
-          ),
-          openaiModel,
-          { includeCacheWriteTokens: useOfficialOpenAICache },
-        )
+        { signal, providerName: 'OpenAI' },
+      ),
+      openaiModel,
+      { includeCacheWriteTokens: useOfficialOpenAICache },
+    )
 
     // 12. Convert OpenAI stream to Anthropic events, then process into
     //     AssistantMessage + StreamEvent (matching the Anthropic path behavior)

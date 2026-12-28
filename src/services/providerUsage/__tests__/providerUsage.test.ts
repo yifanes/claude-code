@@ -1,7 +1,6 @@
 import { describe, test, expect, beforeEach } from 'bun:test'
 import { anthropicAdapter } from '../adapters/anthropic.js'
 import { openaiAdapter } from '../adapters/openai.js'
-import { bedrockAdapter } from '../adapters/bedrock.js'
 import {
   getProviderUsage,
   resetProviderUsage,
@@ -72,24 +71,6 @@ describe('openaiAdapter', () => {
 
   test('returns [] when no relevant headers', () => {
     expect(openaiAdapter.parseHeaders(new Headers())).toEqual([])
-  })
-})
-
-describe('bedrockAdapter', () => {
-  test('inverts quota-remaining into utilization', () => {
-    const h = headers({
-      'x-amzn-bedrock-quota-remaining': '0.3',
-      'x-amzn-bedrock-quota-reset': '1800000000',
-    })
-    const out = bedrockAdapter.parseHeaders(h)
-    expect(out).toHaveLength(1)
-    expect(out[0].kind).toBe('throttle')
-    expect(out[0].utilization).toBeCloseTo(0.7, 5)
-    expect(out[0].resetsAt).toBe(1800000000)
-  })
-
-  test('returns [] without header', () => {
-    expect(bedrockAdapter.parseHeaders(new Headers())).toEqual([])
   })
 })
 

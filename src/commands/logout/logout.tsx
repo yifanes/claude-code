@@ -3,7 +3,6 @@ import { clearTrustedDeviceTokenCache } from '../../bridge/trustedDevice.js';
 import { Text } from '@anthropic/ink';
 import { refreshGrowthBookAfterAuthChange } from '../../services/analytics/growthbook.js';
 import { getGroveNoticeConfig, getGroveSettings } from '../../services/api/grove.js';
-import { removeChatGPTAuth } from '../../services/api/openai/chatgptAuth.js';
 import { getClaudeAIOAuthTokens, removeApiKey } from '../../utils/auth.js';
 import { clearBetasCaches } from '../../utils/betas.js';
 import { saveGlobalConfig } from '../../utils/config.js';
@@ -15,8 +14,7 @@ import { resetUserCache } from '../../utils/user.js';
 
 export async function performLogout({ clearOnboarding = false }): Promise<void> {
   await removeApiKey();
-  await removeChatGPTAuth();
-  clearChatGPTSettingsAuthMode();
+  resetOpenAIModelTypeIfUnconfigured();
 
   // Wipe all secure storage data on logout
   const secureStorage = getSecureStorage();
@@ -41,20 +39,16 @@ export async function performLogout({ clearOnboarding = false }): Promise<void> 
   });
 }
 
-function clearChatGPTSettingsAuthMode(): void {
-  delete process.env.OPENAI_AUTH_MODE;
+/** If modelType was 'openai' but no OpenAI-compatible endpoint is configured any more, fall back to the default provider. */
+function resetOpenAIModelTypeIfUnconfigured(): void {
   const userSettings = getSettingsForSource('userSettings') ?? {};
   const env = userSettings.env ?? {};
   const hasOpenAICompatibleConfig =
     Boolean(env.OPENAI_API_KEY ?? process.env.OPENAI_API_KEY) &&
     Boolean(env.OPENAI_BASE_URL ?? process.env.OPENAI_BASE_URL);
-  const settingsUpdate: Parameters<typeof updateSettingsForSource>[1] = {
-    ...(userSettings.modelType === 'openai' && !hasOpenAICompatibleConfig ? { modelType: undefined } : {}),
-    env: {
-      OPENAI_AUTH_MODE: undefined,
-    } as unknown as Record<string, string>,
-  };
-  updateSettingsForSource('userSettings', settingsUpdate);
+  if (userSettings.modelType === 'openai' && !hasOpenAICompatibleConfig) {
+    updateSettingsForSource('userSettings', { modelType: undefined });
+  }
 }
 
 // clearing anything memoized that must be invalidated when user/session/auth changes
