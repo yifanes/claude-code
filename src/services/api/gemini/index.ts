@@ -1,6 +1,7 @@
 import type {
   BetaToolUnion,
   BetaMessage,
+  BetaUsage,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs'
 import { randomUUID } from 'crypto'
 import type {
@@ -17,9 +18,16 @@ import {
   normalizeContentFromAPI,
   normalizeMessagesForAPI,
 } from '../../../utils/messages.js'
-import type { SDKAssistantMessageError } from '../../../entrypoints/agentSdkTypes.js'
 import type { SystemPrompt } from '../../../utils/systemPromptType.js'
 import type { ThinkingConfig } from '../../../utils/thinking.js'
+import { addToTotalSessionCost } from '../../../cost-tracker.js'
+import { calculateUSDCost } from '../../../utils/modelCost.js'
+import { updateOpenAIUsage } from '../openai/openaiShared.js'
+import {
+  classifyThirdPartyError,
+  isAbortLikeError,
+  withThirdPartyRetry,
+} from '../thirdPartyRetry.js'
 import type { Options } from '../claude.js'
 import { recordLLMObservation } from '../../../services/langfuse/tracing.js'
 import {
@@ -81,43 +89,79 @@ export async function* queryModelGemini(
     const geminiTools = anthropicToolsToGemini(standardTools)
     const toolChoice = anthropicToolChoiceToGemini(options.toolChoice)
 
-    const stream = streamGeminiGenerateContent({
-      model: geminiModel,
-      signal,
-      fetchOverride: options.fetchOverride as typeof fetch | undefined,
-      body: {
-        contents,
-        ...(systemInstruction && { systemInstruction }),
-        ...(geminiTools.length > 0 && { tools: geminiTools }),
-        ...(toolChoice && {
-          toolConfig: {
-            functionCallingConfig: toolChoice,
-          },
-        }),
-        generationConfig: {
-          ...(options.temperatureOverride !== undefined && {
-            temperature: options.temperatureOverride,
-          }),
-          ...(thinkingConfig.type !== 'disabled' && {
-            thinkingConfig: {
-              includeThoughts: true,
-              ...(thinkingConfig.type === 'enabled' && {
-                thinkingBudget: thinkingConfig.budgetTokens,
-              }),
+    const createGeminiStream = () =>
+      streamGeminiGenerateContent({
+        model: geminiModel,
+        signal,
+        fetchOverride: options.fetchOverride as typeof fetch | undefined,
+        body: {
+          contents,
+          ...(systemInstruction && { systemInstruction }),
+          ...(geminiTools.length > 0 && { tools: geminiTools }),
+          ...(toolChoice && {
+            toolConfig: {
+              functionCallingConfig: toolChoice,
             },
           }),
+          generationConfig: {
+            ...(options.maxOutputTokensOverride !== undefined && {
+              maxOutputTokens: options.maxOutputTokensOverride,
+            }),
+            ...(options.temperatureOverride !== undefined && {
+              temperature: options.temperatureOverride,
+            }),
+            ...(thinkingConfig.type !== 'disabled' && {
+              thinkingConfig: {
+                includeThoughts: true,
+                ...(thinkingConfig.type === 'enabled' && {
+                  thinkingBudget: thinkingConfig.budgetTokens,
+                }),
+              },
+            }),
+          },
         },
-      },
-    })
+      })
 
     logForDebugging(
       `[Gemini] Calling model=${geminiModel}, messages=${contents.length}, tools=${geminiTools.length}`,
     )
 
-    const adaptedStream = adaptGeminiStreamToAnthropic(stream, geminiModel)
+    // Re-create the request generator on each retry so 429/5xx HTTP errors genuinely re-fetch.
+    const { iterator: rawIterator, firstResult } = await withThirdPartyRetry(
+      async () => {
+        const iterator = createGeminiStream()[Symbol.asyncIterator]()
+        const first = await iterator.next()
+        return { iterator, firstResult: first }
+      },
+      {
+        signal,
+        providerName: 'Gemini',
+      },
+    )
+    const replayStream = (async function* () {
+      if (!firstResult.done) {
+        yield firstResult.value
+        while (true) {
+          const next = await rawIterator.next()
+          if (next.done) break
+          yield next.value
+        }
+      }
+    })()
+
+    const adaptedStream = adaptGeminiStreamToAnthropic(
+      replayStream,
+      geminiModel,
+    )
     const contentBlocks: Record<number, Record<string, unknown>> = {}
     const collectedMessages: AssistantMessage[] = []
     let partialMessage: BetaMessage | null = null
+    let usage = {
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    }
     let ttftMs = 0
     const start = Date.now()
 
@@ -126,6 +170,14 @@ export async function* queryModelGemini(
         case 'message_start':
           partialMessage = event.message
           ttftMs = Date.now() - start
+          if (event.message.usage) {
+            usage = updateOpenAIUsage(
+              usage,
+              event.message.usage as unknown as Parameters<
+                typeof updateOpenAIUsage
+              >[1],
+            )
+          }
           break
         case 'content_block_start': {
           const idx = event.index
@@ -187,8 +239,42 @@ export async function* queryModelGemini(
           yield message
           break
         }
-        case 'message_delta':
+        case 'message_delta': {
+          const deltaUsage = event.usage
+          if (deltaUsage) {
+            usage = updateOpenAIUsage(
+              usage,
+              deltaUsage as unknown as Parameters<typeof updateOpenAIUsage>[1],
+            )
+          }
+          const lastMsg = collectedMessages[collectedMessages.length - 1]
+          if (lastMsg) {
+            lastMsg.message = {
+              ...lastMsg.message,
+              stop_reason:
+                event.delta?.stop_reason ?? lastMsg.message.stop_reason,
+              stop_sequence:
+                event.delta?.stop_sequence ?? lastMsg.message.stop_sequence,
+              usage: {
+                ...lastMsg.message.usage,
+                ...usage,
+              } as AssistantMessage['message']['usage'],
+            }
+          }
+          break
+        }
         case 'message_stop':
+          if (usage.input_tokens + usage.output_tokens > 0) {
+            const costUSD = calculateUSDCost(
+              geminiModel,
+              usage as unknown as BetaUsage,
+            )
+            addToTotalSessionCost(
+              costUSD,
+              usage as unknown as BetaUsage,
+              options.model,
+            )
+          }
           break
       }
 
@@ -206,8 +292,10 @@ export async function* queryModelGemini(
       input: convertMessagesToLangfuse(messagesForAPI, systemPrompt),
       output: convertOutputToLangfuse(collectedMessages),
       usage: {
-        input_tokens: 0,
-        output_tokens: 0,
+        input_tokens: usage.input_tokens,
+        output_tokens: usage.output_tokens,
+        cache_creation_input_tokens: usage.cache_creation_input_tokens,
+        cache_read_input_tokens: usage.cache_read_input_tokens,
       },
       startTime: new Date(start),
       endTime: new Date(),
@@ -224,14 +312,15 @@ export async function* queryModelGemini(
           : undefined,
     })
   } catch (error) {
+    if (isAbortLikeError(error, signal)) {
+      throw error
+    }
     const errorMessage = error instanceof Error ? error.message : String(error)
     logForDebugging(`[Gemini] Error: ${errorMessage}`, { level: 'error' })
     yield createAssistantAPIErrorMessage({
       content: `API Error: ${errorMessage}`,
       apiError: 'api_error',
-      error: (error instanceof Error
-        ? error
-        : new Error(String(error))) as unknown as SDKAssistantMessageError,
+      error: classifyThirdPartyError(error),
     })
   }
 }

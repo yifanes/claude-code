@@ -14,6 +14,11 @@ import type {
 import type { AgentId } from '../../../types/ids.js'
 import type { Tools } from '../../../Tool.js'
 import { getSessionId } from '../../../bootstrap/state.js'
+import {
+  classifyThirdPartyError,
+  isAbortLikeError,
+  withThirdPartyRetry,
+} from '../thirdPartyRetry.js'
 import { getOpenAIClient } from './client.js'
 import {
   formatOpenAIPromptCacheKey,
@@ -372,37 +377,45 @@ export async function* queryModelOpenAI(
     // existing Chat Completions adapter.
     const adaptedStream = useChatGPTResponses
       ? adaptResponsesStreamToAnthropic(
-          await createChatGPTResponsesStream({
-            request: buildResponsesRequest({
-              model: openaiModel,
-              messages: openaiMessages,
-              tools: openaiTools,
-              toolChoice: openaiToolChoice,
-              reasoningEffort,
-              promptCacheKey: sessionPromptCacheKey,
-            }),
-            signal,
-            fetchOverride: options.fetchOverride as unknown as typeof fetch,
-          }),
+          await withThirdPartyRetry(
+            () =>
+              createChatGPTResponsesStream({
+                request: buildResponsesRequest({
+                  model: openaiModel,
+                  messages: openaiMessages,
+                  tools: openaiTools,
+                  toolChoice: openaiToolChoice,
+                  reasoningEffort,
+                  promptCacheKey: sessionPromptCacheKey,
+                }),
+                signal,
+                fetchOverride: options.fetchOverride as unknown as typeof fetch,
+              }),
+            { signal, providerName: 'OpenAI' },
+          ),
           openaiModel,
         )
       : adaptOpenAIStreamToAnthropic(
-          await getOpenAIClient({
-            maxRetries: 0,
-            fetchOverride: options.fetchOverride as unknown as typeof fetch,
-            source: options.querySource,
-          }).chat.completions.create(
-            buildOpenAIRequestBody({
-              model: openaiModel,
-              messages: openaiMessages,
-              tools: openaiTools,
-              toolChoice: openaiToolChoice,
-              enableThinking,
-              maxTokens,
-              temperatureOverride: options.temperatureOverride,
-              promptCacheKey,
-            }),
-            { signal },
+          await withThirdPartyRetry(
+            () =>
+              getOpenAIClient({
+                maxRetries: 0,
+                fetchOverride: options.fetchOverride as unknown as typeof fetch,
+                source: options.querySource,
+              }).chat.completions.create(
+                buildOpenAIRequestBody({
+                  model: openaiModel,
+                  messages: openaiMessages,
+                  tools: openaiTools,
+                  toolChoice: openaiToolChoice,
+                  enableThinking,
+                  maxTokens,
+                  temperatureOverride: options.temperatureOverride,
+                  promptCacheKey,
+                }),
+                { signal },
+              ),
+            { signal, providerName: 'OpenAI' },
           ),
           openaiModel,
           { includeCacheWriteTokens: useOfficialOpenAICache },
@@ -568,14 +581,15 @@ export async function* queryModelOpenAI(
       }
     }
   } catch (error) {
+    if (isAbortLikeError(error, signal)) {
+      throw error
+    }
     const errorMessage = error instanceof Error ? error.message : String(error)
     logForDebugging(`[OpenAI] Error: ${errorMessage}`, { level: 'error' })
     yield createAssistantAPIErrorMessage({
       content: `API Error: ${errorMessage}`,
       apiError: 'api_error',
-      error: (error instanceof Error
-        ? error
-        : new Error(String(error))) as unknown as SDKAssistantMessageError,
+      error: classifyThirdPartyError(error),
     })
   }
 }

@@ -763,10 +763,13 @@ function parseKeypress(s: string = ''): ParsedKey {
   } else if (s === ' ' || s === '\x1b ') {
     key.name = 'space'
     key.meta = s.length === 2
+  } else if (s === '\x00') {
+    key.name = 'space'
+    key.ctrl = true
   } else if (s === '\x1f') {
     key.name = '_'
     key.ctrl = true
-  } else if (s <= '\x1a' && s.length === 1) {
+  } else if (s >= '\x01' && s <= '\x1a' && s.length === 1) {
     key.name = String.fromCharCode(s.charCodeAt(0) + 'a'.charCodeAt(0) - 1)
     key.ctrl = true
   } else if (s.length === 1 && s >= '0' && s <= '9') {

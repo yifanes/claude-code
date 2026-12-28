@@ -57,18 +57,70 @@ export function modelSupports1M(model: string): boolean {
   )
 }
 
+/**
+ * Known context windows for non-Anthropic providers (OpenAI / DeepSeek /
+ * Gemini / Grok / Qwen / GLM) so auto-compact triggers BEFORE hitting
+ * 400 context-overflow errors on 64K–128K models and utilizes 1M on Gemini 2.x.
+ */
+function getThirdPartyModelContextWindow(model: string): number | undefined {
+  const m = model.toLowerCase().replace(/\[1m\]$/i, '')
+  if (
+    m.startsWith('gemini-2.5') ||
+    m.startsWith('gemini-2.0') ||
+    m.startsWith('gemini-1.5-pro') ||
+    m.startsWith('gemini-1.5-flash')
+  ) {
+    return 1_000_000
+  }
+  if (m.startsWith('gpt-4.1')) {
+    return 1_000_000
+  }
+  if (
+    m.startsWith('gpt-5') ||
+    m.startsWith('o1') ||
+    m.startsWith('o3') ||
+    m.startsWith('o4')
+  ) {
+    return 200_000
+  }
+  if (m.startsWith('gpt-4o') || m.startsWith('gpt-4-turbo')) {
+    return 128_000
+  }
+  if (
+    m.includes('deepseek-chat') ||
+    m.includes('deepseek-reasoner') ||
+    m.includes('deepseek-v3') ||
+    m.includes('deepseek-r1')
+  ) {
+    return 128_000
+  }
+  if (m.startsWith('grok-4')) {
+    return 256_000
+  }
+  if (m.startsWith('grok-3') || m.startsWith('grok-2')) {
+    return 131_072
+  }
+  if (
+    m.includes('qwen3') ||
+    m.includes('qwen2.5') ||
+    m.includes('qwen-max') ||
+    m.includes('qwen-plus')
+  ) {
+    return 128_000
+  }
+  if (m.includes('glm-4') || m.includes('glm-5')) {
+    return 128_000
+  }
+  return undefined
+}
+
 export function getContextWindowForModel(
   model: string,
   betas?: string[],
 ): number {
-  // Allow override via environment variable (ant-only)
-  // This takes precedence over all other context window resolution, including 1M detection,
-  // so users can cap the effective context window for local decisions (auto-compact, etc.)
-  // while still using a 1M-capable endpoint.
-  if (
-    process.env.USER_TYPE === 'ant' &&
-    process.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS
-  ) {
+  // Allow explicit override via CLAUDE_CODE_MAX_CONTEXT_TOKENS for all users
+  // so custom/local/3P models can configure accurate auto-compact thresholds.
+  if (process.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS) {
     const override = parseInt(process.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS, 10)
     if (!isNaN(override) && override > 0) {
       return override
@@ -92,6 +144,17 @@ export function getContextWindowForModel(
       return MODEL_CONTEXT_WINDOW_DEFAULT
     }
     return chatgptContextWindow
+  }
+
+  const thirdPartyWindow = getThirdPartyModelContextWindow(model)
+  if (thirdPartyWindow !== undefined) {
+    if (
+      is1mContextDisabled() &&
+      thirdPartyWindow > MODEL_CONTEXT_WINDOW_DEFAULT
+    ) {
+      return MODEL_CONTEXT_WINDOW_DEFAULT
+    }
+    return thirdPartyWindow
   }
 
   const cap = getModelCapability(model)

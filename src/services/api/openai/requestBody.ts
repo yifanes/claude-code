@@ -94,10 +94,13 @@ export function buildOpenAIRequestBody(params: {
     temperatureOverride,
     promptCacheKey,
   } = params
+  const isReasoningModel = /^(o1|o3|o4|gpt-5)/i.test(model)
   return {
     model,
     messages,
-    max_tokens: maxTokens,
+    ...(isReasoningModel
+      ? { max_completion_tokens: maxTokens }
+      : { max_tokens: maxTokens }),
     ...(promptCacheKey && { prompt_cache_key: promptCacheKey }),
     ...(tools.length > 0 && {
       tools,

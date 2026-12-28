@@ -548,18 +548,15 @@ export async function runHeadless(
   }
 
   // Periodically run GC to keep memory usage in check.
-  // Uses a memory threshold to trigger a forced (major) GC when RSS grows
-  // beyond 350MB — the incremental GC may not reclaim enough during peaks
-  // (compact, long sessions with many mounted DOM nodes).
+  // Only trigger a major GC when RSS exceeds 1GB (Bun baseline RSS is ~400-680MB,
+  // so a 350MB threshold previously forced stop-the-world GC every second).
   if (typeof Bun !== 'undefined') {
     const gcTimer = setInterval(() => {
       const rss = process.memoryUsage.rss()
-      if (rss > 350 * 1024 * 1024) {
+      if (rss > 1024 * 1024 * 1024) {
         Bun.gc(true)
-      } else {
-        Bun.gc(false)
       }
-    }, 1000)
+    }, 30_000)
     gcTimer.unref()
   }
 

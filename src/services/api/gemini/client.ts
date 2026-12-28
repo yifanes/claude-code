@@ -10,6 +10,7 @@ const DEFAULT_GEMINI_BASE_URL =
   'https://generativelanguage.googleapis.com/v1beta'
 
 const STREAM_DECODE_OPTS: TextDecodeOptions = { stream: true }
+const MAX_GEMINI_SSE_BUFFER_CHARS = 1024 * 1024 // 1 MiB safety cap
 
 function getGeminiBaseUrl(): string {
   return (process.env.GEMINI_BASE_URL || DEFAULT_GEMINI_BASE_URL).replace(
@@ -45,9 +46,11 @@ export async function* streamGeminiGenerateContent(params: {
 
   if (!response.ok) {
     const body = await response.text()
-    throw new Error(
+    const err = new Error(
       `Gemini API request failed (${response.status} ${response.statusText}): ${body || 'empty response body'}`,
-    )
+    ) as Error & { status?: number }
+    err.status = response.status
+    throw err
   }
 
   if (!response.body) {
@@ -64,6 +67,9 @@ export async function* streamGeminiGenerateContent(params: {
       if (done) break
 
       buffer += decoder.decode(value, STREAM_DECODE_OPTS)
+      if (buffer.length > MAX_GEMINI_SSE_BUFFER_CHARS) {
+        throw new Error('Gemini SSE frame exceeded 1 MiB buffer limit')
+      }
       const { frames, remaining } = parseSSEFrames(buffer)
       buffer = remaining
 
@@ -92,6 +98,15 @@ export async function* streamGeminiGenerateContent(params: {
       }
     }
   } finally {
-    reader.releaseLock()
+    try {
+      reader.releaseLock()
+    } catch {
+      // ignore
+    }
+    try {
+      await response.body.cancel()
+    } catch {
+      // ignore
+    }
   }
 }

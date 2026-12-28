@@ -21,10 +21,14 @@ export async function* adaptGeminiStreamToAnthropic(
   for await (const chunk of stream) {
     const usage = chunk.usageMetadata
     if (usage) {
-      inputTokens = usage.promptTokenCount ?? inputTokens
+      cachedReadTokens = usage.cachedContentTokenCount ?? cachedReadTokens
+      // Gemini's promptTokenCount INCLUDES cachedContentTokenCount; subtract cached
+      // tokens to match Anthropic's non-overlapping input_tokens + cache_read_input_tokens.
+      if (usage.promptTokenCount !== undefined) {
+        inputTokens = Math.max(0, usage.promptTokenCount - cachedReadTokens)
+      }
       outputTokens =
         (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0)
-      cachedReadTokens = usage.cachedContentTokenCount ?? cachedReadTokens
     }
 
     if (!started) {

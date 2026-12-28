@@ -15,10 +15,13 @@ import { resetMicrocompactState } from './microCompact.js'
  * components. Called during runPostCompactCleanup() so instance-scoped state
  * (e.g. contentReplacementState) is freed alongside module-level caches.
  */
-const compactCleanupCallbacks: Array<() => void> = []
+const compactCleanupCallbacks = new Set<() => void>()
 
-export function registerCompactCleanup(callback: () => void): void {
-  compactCleanupCallbacks.push(callback)
+export function registerCompactCleanup(callback: () => void): () => void {
+  compactCleanupCallbacks.add(callback)
+  return () => {
+    compactCleanupCallbacks.delete(callback)
+  }
 }
 
 /**
@@ -94,6 +97,13 @@ export function runPostCompactCleanup(querySource?: QuerySource): void {
     // whose synchronous signature gives callers no way to observe it.
     void import('../../utils/attributionHooks.js')
       .then(m => m.sweepFileContentCache())
+      .catch(error => {
+        logError(error)
+      })
+  }
+  if (isMainThreadCompact) {
+    void import('../lsp/manager.js')
+      .then(m => m.getLspServerManager()?.closeAllFiles())
       .catch(error => {
         logError(error)
       })

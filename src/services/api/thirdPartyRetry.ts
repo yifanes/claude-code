@@ -1,0 +1,100 @@
+import type { SDKAssistantMessageError } from 'src/entrypoints/agentSdkTypes.js'
+import { logForDebugging } from 'src/utils/debug.js'
+import { sleep } from 'src/utils/sleep.js'
+
+const RETRYABLE_STATUS_CODES = new Set([408, 429, 500, 502, 503, 504, 529])
+
+function extractHttpStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object') return undefined
+  const e = error as Record<string, unknown>
+  if (typeof e.status === 'number') return e.status
+  if (typeof e.statusCode === 'number') return e.statusCode
+  const msg = e.message
+  if (typeof msg === 'string') {
+    const match = msg.match(
+      /\b(400|401|402|403|404|408|429|500|502|503|504|529)\b/,
+    )
+    if (match) return Number(match[1])
+  }
+  return undefined
+}
+
+export function isAbortLikeError(
+  error: unknown,
+  signal?: AbortSignal,
+): boolean {
+  if (signal?.aborted) return true
+  if (error instanceof Error) {
+    return error.name === 'AbortError' || error.name === 'APIUserAbortError'
+  }
+  return false
+}
+
+export function isRetryableThirdPartyError(error: unknown): boolean {
+  const status = extractHttpStatus(error)
+  if (status !== undefined) {
+    return RETRYABLE_STATUS_CODES.has(status)
+  }
+  const msg = (
+    error instanceof Error ? error.message : String(error)
+  ).toLowerCase()
+  return (
+    msg.includes('fetch failed') ||
+    msg.includes('econnreset') ||
+    msg.includes('etimedout') ||
+    msg.includes('econnrefused') ||
+    msg.includes('socket hang up') ||
+    msg.includes('network error') ||
+    msg.includes('connection error') ||
+    msg.includes('terminated')
+  )
+}
+
+export function classifyThirdPartyError(
+  error: unknown,
+): SDKAssistantMessageError {
+  const status = extractHttpStatus(error)
+  if (status === 401 || status === 403) return 'authentication_failed'
+  if (status === 402) return 'billing_error'
+  if (status === 429) return 'rate_limit'
+  if (status === 400 || status === 422) return 'invalid_request'
+  if (status !== undefined && status >= 500) return 'server_error'
+  return 'unknown'
+}
+
+export async function withThirdPartyRetry<T>(
+  fn: () => Promise<T>,
+  options: {
+    signal: AbortSignal
+    providerName: string
+    maxRetries?: number
+  },
+): Promise<T> {
+  const maxRetries = options.maxRetries ?? 3
+  let lastError: unknown
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (options.signal.aborted) {
+      throw new DOMException('Aborted', 'AbortError')
+    }
+    try {
+      return await fn()
+    } catch (error) {
+      lastError = error
+      if (isAbortLikeError(error, options.signal)) {
+        throw error
+      }
+      if (attempt >= maxRetries || !isRetryableThirdPartyError(error)) {
+        throw error
+      }
+      const baseDelayMs = Math.min(1000 * 2 ** attempt, 8000)
+      const jitterMs = Math.floor(Math.random() * 250)
+      const delayMs = baseDelayMs + jitterMs
+      logForDebugging(
+        `[${options.providerName}] Transient error (attempt ${attempt + 1}/${maxRetries}), retrying in ${delayMs}ms: ${error instanceof Error ? error.message : String(error)}`,
+        { level: 'warn' },
+      )
+      await sleep(delayMs, options.signal)
+    }
+  }
+  throw lastError
+}

@@ -6,11 +6,7 @@ import { getValidChatGPTAuth } from './chatgptAuth.js'
 type ResponsesInputItem = Record<string, unknown>
 type ResponsesTool = Record<string, unknown>
 export type ResponsesReasoningEffort =
-  | 'low'
-  | 'medium'
-  | 'high'
-  | 'xhigh'
-  | 'max'
+  'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
 type ResponsesRequest = {
   model: string
@@ -196,6 +192,16 @@ export function buildResponsesRequest(params: {
   }
 }
 
+const MAX_SSE_BUFFER_CHARS = 1024 * 1024 // 1 MiB safety cap
+
+function extractSseData(frame: string): string {
+  return frame
+    .split(/\r?\n/)
+    .filter(line => line.startsWith('data:'))
+    .map(line => line.slice(5).trimStart())
+    .join('\n')
+}
+
 async function* parseSSE(
   response: Response,
 ): AsyncGenerator<Record<string, unknown>, void> {
@@ -203,26 +209,51 @@ async function* parseSSE(
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    let splitAt = buffer.indexOf('\n\n')
-    while (splitAt >= 0) {
-      const frame = buffer.slice(0, splitAt)
-      buffer = buffer.slice(splitAt + 2)
-      const data = frame
-        .split(/\r?\n/)
-        .filter(line => line.startsWith('data:'))
-        .map(line => line.slice(5).trimStart())
-        .join('\n')
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      if (buffer.length > MAX_SSE_BUFFER_CHARS) {
+        throw new Error('SSE frame exceeded 1 MiB buffer limit')
+      }
+      // Support both LF (\n\n) and CRLF (\r\n\r\n) frame separators
+      const sepRe = /\r?\n\r?\n/
+      let match = sepRe.exec(buffer)
+      while (match) {
+        const frame = buffer.slice(0, match.index)
+        buffer = buffer.slice(match.index + match[0].length)
+        const data = extractSseData(frame)
+        if (data && data !== '[DONE]') {
+          const parsed = JSON.parse(data) as unknown
+          if (parsed && typeof parsed === 'object') {
+            yield parsed as Record<string, unknown>
+          }
+        }
+        match = sepRe.exec(buffer)
+      }
+    }
+    // Flush any remaining trailing frame after EOF
+    buffer += decoder.decode()
+    if (buffer.trim()) {
+      const data = extractSseData(buffer)
       if (data && data !== '[DONE]') {
         const parsed = JSON.parse(data) as unknown
         if (parsed && typeof parsed === 'object') {
           yield parsed as Record<string, unknown>
         }
       }
-      splitAt = buffer.indexOf('\n\n')
+    }
+  } finally {
+    try {
+      reader.releaseLock()
+    } catch {
+      // ignore
+    }
+    try {
+      await response.body.cancel()
+    } catch {
+      // ignore
     }
   }
 }
@@ -267,8 +298,12 @@ export function extractUsage(
   })
 }
 
-function mapStopReason(response: Record<string, unknown> | undefined): string {
+function mapStopReason(
+  response: Record<string, unknown> | undefined,
+  hasToolCalls = false,
+): string {
   if (response?.status === 'incomplete') return 'max_tokens'
+  if (hasToolCalls) return 'tool_use'
   return 'end_turn'
 }
 
@@ -457,10 +492,22 @@ export async function* adaptResponsesStreamToAnthropic(
         } as BetaRawMessageStreamEvent
         thinkingBlockOpen = false
       }
+      for (const [, block] of toolBlocks) {
+        if (block.open) {
+          yield {
+            type: 'content_block_stop',
+            index: block.contentIndex,
+          } as BetaRawMessageStreamEvent
+          block.open = false
+        }
+      }
       const response = event.response as Record<string, unknown> | undefined
       yield {
         type: 'message_delta',
-        delta: { stop_reason: mapStopReason(response), stop_sequence: null },
+        delta: {
+          stop_reason: mapStopReason(response, toolBlocks.size > 0),
+          stop_sequence: null,
+        },
         usage: extractUsage(response),
       } as unknown as BetaRawMessageStreamEvent
       yield { type: 'message_stop' } as BetaRawMessageStreamEvent

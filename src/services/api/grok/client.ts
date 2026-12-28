@@ -17,7 +17,13 @@ export function getGrokClient(options?: {
   fetchOverride?: typeof fetch
   source?: string
 }): OpenAI {
-  if (cachedClient) return cachedClient
+  if (
+    cachedClient &&
+    !options?.fetchOverride &&
+    options?.maxRetries === undefined
+  ) {
+    return cachedClient
+  }
 
   const apiKey = process.env.GROK_API_KEY || process.env.XAI_API_KEY || ''
   const baseURL = process.env.GROK_BASE_URL || DEFAULT_BASE_URL

@@ -1797,9 +1797,13 @@ export function REPL({
   const [contentReplacementStateRef] = useState(() => ({
     current: provisionContentReplacementState(initialMessages, initialContentReplacements),
   }));
-  registerCompactCleanup(() => {
-    contentReplacementStateRef.current = createContentReplacementState();
-  });
+  useEffect(
+    () =>
+      registerCompactCleanup(() => {
+        contentReplacementStateRef.current = createContentReplacementState();
+      }),
+    [contentReplacementStateRef],
+  );
 
   const [haveShownCostDialog, setHaveShownCostDialog] = useState(getGlobalConfig().hasAcknowledgedCostThreshold);
   const [vimMode, setVimMode] = useState<VimMode>('INSERT');
@@ -5084,7 +5088,7 @@ export function REPL({
     isInPlanMode: toolPermissionContext.mode === 'plan',
     isQueryActiveNow: queryGuard.getSnapshot,
     onContinuationEnqueued: ({ turn, objective }) => {
-      const visibleGoalTurnInput = `Goal auto-continue (${turn}/1): continue advancing "${objective}".`;
+      const visibleGoalTurnInput = `Goal auto-continue (turn ${turn}): continue advancing "${objective}".`;
       setMessages(oldMessages => [
         ...oldMessages,
         createUserMessage({
@@ -5096,7 +5100,7 @@ export function REPL({
     onMaxTurnsReached: () => {
       addNotification({
         key: 'goal-max-turns-reached',
-        text: 'Goal reached max continuation turns (1). Run /goal continue to reset turn counter and continue.',
+        text: 'Goal reached max continuation turns. Run /goal continue to reset turn counter and continue.',
         priority: 'immediate',
       });
     },

@@ -18,6 +18,11 @@ import type {
 import { getGrokClient } from './client.js'
 import { updateOpenAIUsage } from '../openai/openaiShared.js'
 import {
+  classifyThirdPartyError,
+  isAbortLikeError,
+  withThirdPartyRetry,
+} from '../thirdPartyRetry.js'
+import {
   anthropicMessagesToOpenAI,
   anthropicToolsToOpenAI,
   anthropicToolChoiceToOpenAI,
@@ -99,23 +104,30 @@ export async function* queryModelGrok(
       `[Grok] Calling model=${grokModel}, messages=${openaiMessages.length}, tools=${openaiTools.length}`,
     )
 
-    const stream = await client.chat.completions.create(
-      {
-        model: grokModel,
-        messages: openaiMessages,
-        ...(openaiTools.length > 0 && {
-          tools: openaiTools,
-          ...(openaiToolChoice && { tool_choice: openaiToolChoice }),
-        }),
-        stream: true,
-        stream_options: { include_usage: true },
-        ...(options.temperatureOverride !== undefined && {
-          temperature: options.temperatureOverride,
-        }),
-      } as ChatCompletionCreateParamsStreaming,
-      {
-        signal,
-      },
+    const stream = await withThirdPartyRetry(
+      () =>
+        client.chat.completions.create(
+          {
+            model: grokModel,
+            messages: openaiMessages,
+            ...(options.maxOutputTokensOverride !== undefined && {
+              max_tokens: options.maxOutputTokensOverride,
+            }),
+            ...(openaiTools.length > 0 && {
+              tools: openaiTools,
+              ...(openaiToolChoice && { tool_choice: openaiToolChoice }),
+            }),
+            stream: true,
+            stream_options: { include_usage: true },
+            ...(options.temperatureOverride !== undefined && {
+              temperature: options.temperatureOverride,
+            }),
+          } as ChatCompletionCreateParamsStreaming,
+          {
+            signal,
+          },
+        ),
+      { signal, providerName: 'Grok' },
     )
 
     const adaptedStream = adaptOpenAIStreamToAnthropic(
@@ -218,6 +230,20 @@ export async function* queryModelGrok(
               deltaUsage as unknown as Parameters<typeof updateOpenAIUsage>[1],
             )
           }
+          const lastMsg = collectedMessages[collectedMessages.length - 1]
+          if (lastMsg) {
+            lastMsg.message = {
+              ...lastMsg.message,
+              stop_reason:
+                event.delta?.stop_reason ?? lastMsg.message.stop_reason,
+              stop_sequence:
+                event.delta?.stop_sequence ?? lastMsg.message.stop_sequence,
+              usage: {
+                ...lastMsg.message.usage,
+                ...usage,
+              } as AssistantMessage['message']['usage'],
+            }
+          }
           break
         }
         case 'message_stop':
@@ -264,14 +290,15 @@ export async function* queryModelGrok(
       tools: convertToolsToLangfuse(toolSchemas as unknown[]),
     })
   } catch (error) {
+    if (isAbortLikeError(error, signal)) {
+      throw error
+    }
     const errorMessage = error instanceof Error ? error.message : String(error)
     logForDebugging(`[Grok] Error: ${errorMessage}`, { level: 'error' })
     yield createAssistantAPIErrorMessage({
       content: `API Error: ${errorMessage}`,
       apiError: 'api_error',
-      error: (error instanceof Error
-        ? error
-        : new Error(String(error))) as unknown as SDKAssistantMessageError,
+      error: classifyThirdPartyError(error),
     })
   }
 }

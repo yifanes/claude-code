@@ -252,6 +252,7 @@ function ChordInterceptor({
           // (multi-keystroke sequences). Single-keystroke matches should propagate
           // to per-hook handlers to avoid interfering with other input handling.
           if (wasInChord) {
+            event.stopImmediatePropagation();
             const contextsSet = new Set(contexts);
             if (registry) {
               const handlers = registry.get(result.action);
@@ -259,7 +260,6 @@ function ChordInterceptor({
                 for (const registration of handlers) {
                   if (contextsSet.has(registration.context)) {
                     registration.handler();
-                    event.stopImmediatePropagation();
                     break;
                   }
                 }

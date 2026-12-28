@@ -257,7 +257,6 @@ export async function* adaptOpenAIStreamToAnthropic(
         // Stream argument fragments
         const argFragment = tc.function?.arguments
         if (argFragment) {
-          toolBlocks.get(tcIndex)!.arguments += argFragment
           yield {
             type: 'content_block_delta',
             index: toolBlocks.get(tcIndex)!.contentIndex,

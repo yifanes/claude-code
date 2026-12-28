@@ -121,40 +121,24 @@ export class StylePool {
 
   private static readonly CACHE_MAX = 1000
 
+  private static evictMapToLimit<K, V>(map: Map<K, V>, max: number): void {
+    const excess = map.size - max
+    if (excess <= 0) return
+    const keys = map.keys()
+    for (let i = 0; i < excess; i++) {
+      const k = keys.next().value
+      if (k !== undefined) map.delete(k)
+    }
+  }
+
   /**
    * Evict oldest entries from derivative caches when they exceed the limit.
    * ids/styles are never evicted (id is an array index).
    */
   private evictCacheIfNeeded(): void {
-    if (this.transitionCache.size > StylePool.CACHE_MAX) {
-      const keys = this.transitionCache.keys()
-      for (
-        let i = 0;
-        i < this.transitionCache.size - StylePool.CACHE_MAX;
-        i++
-      ) {
-        const k = keys.next().value
-        if (k !== undefined) this.transitionCache.delete(k)
-      }
-    }
-    if (this.inverseCache.size > StylePool.CACHE_MAX) {
-      const keys = this.inverseCache.keys()
-      for (let i = 0; i < this.inverseCache.size - StylePool.CACHE_MAX; i++) {
-        const k = keys.next().value
-        if (k !== undefined) this.inverseCache.delete(k)
-      }
-    }
-    if (this.currentMatchCache.size > StylePool.CACHE_MAX) {
-      const keys = this.currentMatchCache.keys()
-      for (
-        let i = 0;
-        i < this.currentMatchCache.size - StylePool.CACHE_MAX;
-        i++
-      ) {
-        const k = keys.next().value
-        if (k !== undefined) this.currentMatchCache.delete(k)
-      }
-    }
+    StylePool.evictMapToLimit(this.transitionCache, StylePool.CACHE_MAX)
+    StylePool.evictMapToLimit(this.inverseCache, StylePool.CACHE_MAX)
+    StylePool.evictMapToLimit(this.currentMatchCache, StylePool.CACHE_MAX)
   }
 
   /**
@@ -196,6 +180,7 @@ export class StylePool {
     if (str === undefined) {
       str = ansiCodesToString(diffAnsiCodes(this.get(fromId), this.get(toId)))
       this.transitionCache.set(key, str)
+      StylePool.evictMapToLimit(this.transitionCache, StylePool.CACHE_MAX)
     }
     return str
   }
@@ -214,6 +199,7 @@ export class StylePool {
       const hasInverse = baseCodes.some(c => c.endCode === '\x1b[27m')
       id = hasInverse ? baseId : this.intern([...baseCodes, INVERSE_CODE])
       this.inverseCache.set(baseId, id)
+      StylePool.evictMapToLimit(this.inverseCache, StylePool.CACHE_MAX)
     }
     return id
   }

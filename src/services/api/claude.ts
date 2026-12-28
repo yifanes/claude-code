@@ -1335,6 +1335,40 @@ async function* queryModel(
     API_MAX_MEDIA_PER_REQUEST,
   )
 
+  // Announce deferred tools before dispatching to non-Anthropic providers
+  // (Gemini / Grok) as well as Anthropic so deferred tools are never silently dropped.
+  if (
+    getAPIProvider() !== 'openai' &&
+    useSearchExtraTools &&
+    !isDeferredToolsDeltaEnabled()
+  ) {
+    const deferredToolList = tools
+      .filter(t => deferredToolNames.has(t.name))
+      .map(formatDeferredToolLine)
+      .sort()
+      .join('\n')
+
+    if (deferredToolList) {
+      const currentTools = new Set(deferredToolList.split('\n'))
+      const hasNewTools = [...currentTools].some(
+        t => !lastAnnouncedDeferredTools.has(t),
+      )
+
+      if (hasNewTools) {
+        lastAnnouncedDeferredTools.clear()
+        for (const t of currentTools) lastAnnouncedDeferredTools.add(t)
+
+        messagesForAPI = [
+          ...messagesForAPI,
+          createUserMessage({
+            content: `<system-reminder>\n<available-deferred-tools>\n${deferredToolList}\n</available-deferred-tools>\nIMPORTANT: The tools listed above are deferred-loading — they are NOT in your tool list. To use them, you MUST first discover a tool via SearchExtraTools, then invoke it with ExecuteExtraTool.\n\nSearchExtraTools and ExecuteExtraTool are core tools already in your tool list right now — call them directly, do NOT use Bash/Glob to find them.\n\nSteps:\n1. SearchExtraTools({"query": "select:<tool_name>"}) — discover the tool and its schema\n2. ExecuteExtraTool({"tool_name": "<name>", "params": {...}}) — invoke it with correct parameters\n</system-reminder>`,
+            isMeta: true,
+          }),
+        ]
+      }
+    }
+  }
+
   // OpenAI-compatible provider: delegate to the OpenAI adapter layer
   // after shared preprocessing (message normalization, tool filtering,
   // media stripping) but before Anthropic-specific logic (betas, thinking, caching).
@@ -1382,40 +1416,6 @@ async function* queryModel(
   logEvent('tengu_api_after_normalize', {
     postNormalizedMessageCount: messagesForAPI.length,
   })
-
-  // When the delta attachment is enabled, deferred tools are announced
-  // via persisted deferred_tools_delta attachments instead of this
-  // ephemeral prepend (which busts cache whenever the pool changes).
-  if (useSearchExtraTools && !isDeferredToolsDeltaEnabled()) {
-    // Diff current deferred tools against what's already been announced in
-    // prior <available-deferred-tools> injections. Only re-inject when new
-    // tools appear (e.g. MCP server connects mid-session).
-    const deferredToolList = tools
-      .filter(t => deferredToolNames.has(t.name))
-      .map(formatDeferredToolLine)
-      .sort()
-      .join('\n')
-
-    if (deferredToolList) {
-      const currentTools = new Set(deferredToolList.split('\n'))
-      const hasNewTools = [...currentTools].some(
-        t => !lastAnnouncedDeferredTools.has(t),
-      )
-
-      if (hasNewTools) {
-        lastAnnouncedDeferredTools.clear()
-        for (const t of currentTools) lastAnnouncedDeferredTools.add(t)
-
-        messagesForAPI = [
-          ...messagesForAPI,
-          createUserMessage({
-            content: `<system-reminder>\n<available-deferred-tools>\n${deferredToolList}\n</available-deferred-tools>\nIMPORTANT: The tools listed above are deferred-loading — they are NOT in your tool list. To use them, you MUST first discover a tool via SearchExtraTools, then invoke it with ExecuteExtraTool.\n\nSearchExtraTools and ExecuteExtraTool are core tools already in your tool list right now — call them directly, do NOT use Bash/Glob to find them.\n\nSteps:\n1. SearchExtraTools({"query": "select:<tool_name>"}) — discover the tool and its schema\n2. ExecuteExtraTool({"tool_name": "<name>", "params": {...}}) — invoke it with correct parameters\n</system-reminder>`,
-            isMeta: true,
-          }),
-        ]
-      }
-    }
-  }
 
   // filter(Boolean) works by converting each element to a boolean - empty strings become false and are filtered out.
   systemPrompt = asSystemPrompt(

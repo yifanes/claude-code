@@ -41,7 +41,13 @@ export function getOpenAIClient(options?: {
   fetchOverride?: typeof fetch
   source?: string
 }): OpenAI {
-  if (cachedClient) return cachedClient
+  if (
+    cachedClient &&
+    !options?.fetchOverride &&
+    options?.maxRetries === undefined
+  ) {
+    return cachedClient
+  }
 
   const apiKey = process.env.OPENAI_API_KEY || ''
   const baseURL = process.env.OPENAI_BASE_URL
