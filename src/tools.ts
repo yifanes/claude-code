@@ -10,17 +10,11 @@ import { GlobTool } from '@claude-code-best/builtin-tools/tools/GlobTool/GlobToo
 import { NotebookEditTool } from '@claude-code-best/builtin-tools/tools/NotebookEditTool/NotebookEditTool.js'
 import { WebFetchTool } from '@claude-code-best/builtin-tools/tools/WebFetchTool/WebFetchTool.js'
 import { TaskStopTool } from '@claude-code-best/builtin-tools/tools/TaskStopTool/TaskStopTool.js'
-import { BriefTool } from '@claude-code-best/builtin-tools/tools/BriefTool/BriefTool.js'
 // Loaded via require() to preserve the original module-evaluation order.
 /* eslint-disable @typescript-eslint/no-require-imports */
 const REPLTool =
   require('@claude-code-best/builtin-tools/tools/REPLTool/REPLTool.js')
     .REPLTool as typeof import('@claude-code-best/builtin-tools/tools/REPLTool/REPLTool.js').REPLTool
-const SuggestBackgroundPRTool =
-  process.env.USER_TYPE === 'ant'
-    ? require('@claude-code-best/builtin-tools/tools/SuggestBackgroundPRTool/SuggestBackgroundPRTool.js')
-        .SuggestBackgroundPRTool
-    : null
 const SleepTool =
   feature('PROACTIVE') || feature('KAIROS')
     ? require('@claude-code-best/builtin-tools/tools/SleepTool/SleepTool.js')
@@ -34,26 +28,9 @@ const cronTools = [
   require('@claude-code-best/builtin-tools/tools/ScheduleCronTool/CronListTool.js')
     .CronListTool,
 ]
-const RemoteTriggerTool = feature('AGENT_TRIGGERS_REMOTE')
-  ? require('@claude-code-best/builtin-tools/tools/RemoteTriggerTool/RemoteTriggerTool.js')
-      .RemoteTriggerTool
-  : null
 const MonitorTool = feature('MONITOR_TOOL')
   ? require('@claude-code-best/builtin-tools/tools/MonitorTool/MonitorTool.js')
       .MonitorTool
-  : null
-const SendUserFileTool = feature('KAIROS')
-  ? require('@claude-code-best/builtin-tools/tools/SendUserFileTool/SendUserFileTool.js')
-      .SendUserFileTool
-  : null
-const PushNotificationTool =
-  feature('KAIROS') || feature('KAIROS_PUSH_NOTIFICATION')
-    ? require('@claude-code-best/builtin-tools/tools/PushNotificationTool/PushNotificationTool.js')
-        .PushNotificationTool
-    : null
-const SubscribePRTool = feature('KAIROS_GITHUB_WEBHOOKS')
-  ? require('@claude-code-best/builtin-tools/tools/SubscribePRTool/SubscribePRTool.js')
-      .SubscribePRTool
   : null
 /* eslint-enable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 import { TaskOutputTool } from '@claude-code-best/builtin-tools/tools/TaskOutputTool/TaskOutputTool.js'
@@ -210,7 +187,6 @@ export function getAllBaseTools(): Tools {
     LocalMemoryRecallTool,
     ConfigTool,
     ...(GoalTool ? [GoalTool] : []),
-    ...(SuggestBackgroundPRTool ? [SuggestBackgroundPRTool] : []),
     ...(isTodoV2Enabled()
       ? [TaskCreateTool, TaskGetTool, TaskUpdateTool, TaskListTool]
       : []),
@@ -225,12 +201,7 @@ export function getAllBaseTools(): Tools {
     ...(REPLTool ? [REPLTool] : []),
     ...(SleepTool ? [SleepTool] : []),
     ...cronTools,
-    ...(RemoteTriggerTool ? [RemoteTriggerTool] : []),
     ...(MonitorTool ? [MonitorTool] : []),
-    BriefTool,
-    ...(SendUserFileTool ? [SendUserFileTool] : []),
-    ...(PushNotificationTool ? [PushNotificationTool] : []),
-    ...(SubscribePRTool ? [SubscribePRTool] : []),
     ...(ReviewArtifactTool ? [ReviewArtifactTool] : []),
     ...(SnipTool ? [SnipTool] : []),
     ...(DiscoverSkillsTool ? [DiscoverSkillsTool] : []),

@@ -258,7 +258,6 @@ import {
   getIsNonInteractiveSession,
   getSdkBetas,
   getSessionId,
-  getUserMsgOptIn,
   setAllowedChannels,
   setAllowedSettingSources,
   setChromeFlagOverride,
@@ -276,7 +275,6 @@ import {
   setSessionBypassPermissionsMode,
   setSessionPersistenceDisabled,
   setSessionSource,
-  setUserMsgOptIn,
   switchSession,
 } from './bootstrap/state.js';
 
@@ -1847,21 +1845,6 @@ async function run(): Promise<CommanderCommand> {
       // explicit opt-in; listing it in --tools signals intent. Runs BEFORE
       // initializeToolPermissionContext so getToolsForDefaultPreset() sees
       // the tool as enabled when computing the base-tools disallow filter.
-      // Conditional require avoids leaking the tool-name string into
-      // external builds.
-      if ((feature('KAIROS') || feature('KAIROS_BRIEF')) && baseTools.length > 0) {
-        /* eslint-disable @typescript-eslint/no-require-imports */
-        const { BRIEF_TOOL_NAME, LEGACY_BRIEF_TOOL_NAME } =
-          require('@claude-code-best/builtin-tools/tools/BriefTool/prompt.js') as typeof import('@claude-code-best/builtin-tools/tools/BriefTool/prompt.js');
-        const { isBriefEntitled } =
-          require('@claude-code-best/builtin-tools/tools/BriefTool/BriefTool.js') as typeof import('@claude-code-best/builtin-tools/tools/BriefTool/BriefTool.js');
-        /* eslint-enable @typescript-eslint/no-require-imports */
-        const parsed = parseToolListFromCLI(baseTools);
-        if ((parsed.includes(BRIEF_TOOL_NAME) || parsed.includes(LEGACY_BRIEF_TOOL_NAME)) && isBriefEntitled()) {
-          setUserMsgOptIn(true);
-        }
-      }
-
       // This await replaces blocking existsSync/statSync calls that were already in
       // the startup path. Wall-clock time is unchanged; we just yield to the event
       // loop during the fs I/O instead of blocking it. See #19661.
@@ -2343,30 +2326,6 @@ async function run(): Promise<CommanderCommand> {
         }
       }
 
-      maybeActivateBrief(options);
-      // defaultView: 'chat' is a persisted opt-in — check entitlement and set
-      // userMsgOptIn so the tool + prompt section activate. Interactive-only:
-      // defaultView is a display preference; SDK sessions have no display, and
-      // the assistant installer writes defaultView:'chat' to settings.local.json
-      // which would otherwise leak into --print sessions in the same directory.
-      // Runs right after maybeActivateBrief() so all startup opt-in paths fire
-      // BEFORE any isBriefEnabled() read below (proactive prompt's
-      // briefVisibility). A persisted 'chat' after a GB kill-switch falls
-      // through (entitlement fails).
-      if (
-        (feature('KAIROS') || feature('KAIROS_BRIEF')) &&
-        !getIsNonInteractiveSession() &&
-        !getUserMsgOptIn() &&
-        getInitialSettings().defaultView === 'chat'
-      ) {
-        /* eslint-disable @typescript-eslint/no-require-imports */
-        const { isBriefEntitled } =
-          require('@claude-code-best/builtin-tools/tools/BriefTool/BriefTool.js') as typeof import('@claude-code-best/builtin-tools/tools/BriefTool/BriefTool.js');
-        /* eslint-enable @typescript-eslint/no-require-imports */
-        if (isBriefEntitled()) {
-          setUserMsgOptIn(true);
-        }
-      }
       // Coordinator mode has its own system prompt and filters out Sleep, so
       // the generic proactive prompt would tell it to call a tool it can't
       // access and conflict with delegation instructions.
@@ -2375,17 +2334,7 @@ async function run(): Promise<CommanderCommand> {
         ((options as { proactive?: boolean }).proactive || isEnvTruthy(process.env.CLAUDE_CODE_PROACTIVE)) &&
         !coordinatorModeModule?.isCoordinatorMode()
       ) {
-        /* eslint-disable @typescript-eslint/no-require-imports */
-        const briefVisibility =
-          feature('KAIROS') || feature('KAIROS_BRIEF')
-            ? (
-                require('@claude-code-best/builtin-tools/tools/BriefTool/BriefTool.js') as typeof import('@claude-code-best/builtin-tools/tools/BriefTool/BriefTool.js')
-              ).isBriefEnabled()
-              ? 'Call SendUserMessage at checkpoints to mark where things stand.'
-              : 'The user will see any text you output.'
-            : 'The user will see any text you output.';
-        /* eslint-enable @typescript-eslint/no-require-imports */
-        const proactivePrompt = `\n# Proactive Mode\n\nYou are in proactive mode. Take initiative — explore, act, and make progress without waiting for instructions.\n\nStart by briefly greeting the user.\n\nYou will receive periodic <tick> prompts. These are check-ins. Do whatever seems most useful, or call Sleep if there's nothing to do. ${briefVisibility}`;
+        const proactivePrompt = `\n# Proactive Mode\n\nYou are in proactive mode. Take initiative — explore, act, and make progress without waiting for instructions.\n\nStart by briefly greeting the user.\n\nYou will receive periodic <tick> prompts. These are check-ins. Do whatever seems most useful, or call Sleep if there's nothing to do. The user will see any text you output.`;
         appendSystemPrompt = appendSystemPrompt ? `${appendSystemPrompt}\n\n${proactivePrompt}` : proactivePrompt;
       }
 
@@ -3110,9 +3059,6 @@ async function run(): Promise<CommanderCommand> {
             ? ('plan' as const)
             : toolPermissionContext.mode,
       };
-      // All startup opt-in paths (--tools, --brief, defaultView) have fired
-      // above; initialIsBriefOnly just reads the resulting state.
-      const initialIsBriefOnly = feature('KAIROS') || feature('KAIROS_BRIEF') ? getUserMsgOptIn() : false;
       const fullRemoteControl = remoteControl || getRemoteControlAtStartup() || kairosEnabled;
       let ccrMirrorEnabled = false;
       if (feature('CCR_MIRROR') && !fullRemoteControl) {
@@ -3130,7 +3076,7 @@ async function run(): Promise<CommanderCommand> {
         verbose: verbose ?? getGlobalConfig().verbose ?? false,
         mainLoopModel: initialMainLoopModel,
         mainLoopModelForSession: null,
-        isBriefOnly: initialIsBriefOnly,
+        isBriefOnly: false,
         expandedView: getGlobalConfig().showSpinnerTree
           ? 'teammates'
           : getGlobalConfig().showExpandedTodos
@@ -3338,7 +3284,6 @@ async function run(): Promise<CommanderCommand> {
           }
 
           maybeActivateProactive(options);
-          maybeActivateBrief(options);
 
           logEvent('tengu_continue', {
             success: true,
@@ -3495,10 +3440,7 @@ async function run(): Promise<CommanderCommand> {
         }
         const getAccessToken = (): string => getClaudeAIOAuthTokens()?.accessToken ?? apiCreds.accessToken;
 
-        // Brief mode activation: setKairosActive(true) satisfies BOTH opt-in
-        // and entitlement for isBriefEnabled() (BriefTool.ts:124-132).
         setKairosActive(true);
-        setUserMsgOptIn(true);
         setIsRemoteMode(true);
 
         const remoteSessionConfig = createRemoteSessionConfig(
@@ -3921,7 +3863,6 @@ async function run(): Promise<CommanderCommand> {
             : undefined);
         if (resumeData) {
           maybeActivateProactive(options);
-          maybeActivateBrief(options);
 
           await launchRepl(
             root,
@@ -3960,7 +3901,6 @@ async function run(): Promise<CommanderCommand> {
 
         profileCheckpoint('action_after_hooks');
         maybeActivateProactive(options);
-        maybeActivateBrief(options);
         // Persist the current mode for fresh sessions so future resumes know what mode was used
         if (feature('COORDINATOR_MODE')) {
           saveMode(coordinatorModeModule?.isCoordinatorMode() ? 'coordinator' : 'normal');
@@ -4079,7 +4019,6 @@ async function run(): Promise<CommanderCommand> {
   }
 
   if (feature('KAIROS') || feature('KAIROS_BRIEF')) {
-    program.addOption(new Option('--brief', 'Enable SendUserMessage tool for agent-to-user communication'));
   }
   if (feature('KAIROS')) {
     program.addOption(new Option('--assistant', 'Force assistant mode (Agent SDK daemon use)').hideHelp());
@@ -5060,35 +4999,6 @@ function maybeActivateProactive(options: unknown): void {
       proactiveModule.activateProactive('command');
     }
   }
-}
-
-function maybeActivateBrief(options: unknown): void {
-  if (!(feature('KAIROS') || feature('KAIROS_BRIEF'))) return;
-  const briefFlag = (options as { brief?: boolean }).brief;
-  const briefEnv = isEnvTruthy(process.env.CLAUDE_CODE_BRIEF);
-  if (!briefFlag && !briefEnv) return;
-  // --brief / CLAUDE_CODE_BRIEF are explicit opt-ins: check entitlement,
-  // then set userMsgOptIn to activate the tool + prompt section. The env
-  // var also grants entitlement (isBriefEntitled() reads it), so setting
-  // CLAUDE_CODE_BRIEF=1 alone force-enables for dev/testing — no GB gate
-  // needed. initialIsBriefOnly reads getUserMsgOptIn() directly.
-  // Conditional require: static import would leak the tool name string
-  // into external builds via BriefTool.ts → prompt.ts.
-  /* eslint-disable @typescript-eslint/no-require-imports */
-  const { isBriefEntitled } =
-    require('@claude-code-best/builtin-tools/tools/BriefTool/BriefTool.js') as typeof import('@claude-code-best/builtin-tools/tools/BriefTool/BriefTool.js');
-  /* eslint-enable @typescript-eslint/no-require-imports */
-  const entitled = isBriefEntitled();
-  if (entitled) {
-    setUserMsgOptIn(true);
-  }
-  // Fire unconditionally once intent is seen: enabled=false captures the
-  // "user tried but was gated" failure mode in Datadog.
-  logEvent('tengu_brief_mode_enabled', {
-    enabled: entitled,
-    gated: !entitled,
-    source: (briefEnv ? 'env' : 'flag') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  });
 }
 
 function resetCursor() {
