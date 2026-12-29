@@ -172,11 +172,12 @@ Feature flags control which functionality is enabled at runtime. 代码中统一
 
 **启用方式**: 环境变量 `FEATURE_<FLAG_NAME>=1`。例如 `FEATURE_BUDDY=1 bun run dev`。
 
-**Build 默认 features**（24 个，见 `scripts/defines.ts` 的 `DEFAULT_BUILD_FEATURES`）:
+**Build 默认 features**（26 个，见 `scripts/defines.ts` 的 `DEFAULT_BUILD_FEATURES`）:
 - 基础: `BUDDY`, `TRANSCRIPT_CLASSIFIER`, `SHOT_STATS`, `PROMPT_CACHE_BREAK_DETECTION`, `TOKEN_BUDGET`
 - 本地能力: `AGENT_TRIGGERS`, `ULTRATHINK`, `BUILTIN_EXPLORE_PLAN_AGENTS`, `LODESTONE`, `PROACTIVE`, `MONITOR_TOOL`, `COORDINATOR_MODE`, `BG_SESSIONS`, `TEMPLATES`, `GOAL`
 - API 依赖: `EXTRACT_MEMORIES`, `VERIFICATION_AGENT`, `AWAY_SUMMARY`
 - 其他: `CONNECTOR_TEXT`, `COMMIT_ATTRIBUTION`, `EXPERIMENTAL_SKILL_SEARCH`, `EXPERIMENTAL_SEARCH_EXTRA_TOOLS`, `POOR`, `REACTIVE_COMPACT`
+- MCP: `MCP_SKILLS`（skill:// 资源→技能）, `MCP_RICH_OUTPUT`（结果排版）
 
 已删除（代码与 flag 一并移除，不要再引用）: `KAIROS*`、`BRIDGE_MODE`、`DIRECT_CONNECT`、`DAEMON`、`CCR_*`、`AGENT_TRIGGERS_REMOTE`、`ULTRAPLAN`、`AUTOFIX_PR`、`VOICE_MODE`、`REVIEW_ARTIFACT`、`DOWNLOAD/UPLOAD_USER_SETTINGS`、`ENHANCED_TELEMETRY_*`、`MEMORY_SHAPE_TELEMETRY`。
 
@@ -215,7 +216,7 @@ Feature flags control which functionality is enabled at runtime. 代码中统一
 | Voice Mode / Computer Use / Chrome MCP | Removed |
 | Magic Docs / LSP Server | Restored — Magic Docs 自动更新 + LSP 服务器管理器 |
 | Plugins / Marketplace | Restored — 插件安装/卸载/启用/禁用 + Marketplace 浏览 |
-| MCP OAuth | Simplified |
+| MCP | Restored — stdio/sse/http/ws/sdk 传输、SDK 级 OAuth（PKCE/动态注册/refresh/step-up）+ XAA、elicitation、resources、prompts→命令、skill:// 技能、断线重连 |
 
 ### Key Type Files
 

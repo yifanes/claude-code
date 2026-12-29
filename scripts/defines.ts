@@ -62,6 +62,9 @@ export const DEFAULT_BUILD_FEATURES = [
   // Skill search & learning
   'EXPERIMENTAL_SKILL_SEARCH',
   'EXPERIMENTAL_SEARCH_EXTRA_TOOLS',
+  // MCP completeness (both purely local, no network)
+  'MCP_SKILLS', // 把 MCP 服务器暴露的 skill:// 资源发现为可调用技能
+  'MCP_RICH_OUTPUT', // MCP 工具结果：JSON 键值排版 + URL 可点击
   // P3: poor mode
   'POOR', // 穷鬼模式，跳过 extract_memories/prompt_suggestion 减少消耗
   // Reactive compact on context overflow
