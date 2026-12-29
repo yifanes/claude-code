@@ -130,14 +130,10 @@ import { PromptDialog } from '../components/hooks/PromptDialog.js';
 import type { PromptRequest, PromptResponse } from '../types/hooks.js';
 import PromptInput from '../components/PromptInput/PromptInput.js';
 import { PromptInputQueuedCommands } from '../components/PromptInput/PromptInputQueuedCommands.js';
-import { useRemoteSession } from '../hooks/useRemoteSession.js';
-import { useDirectConnect } from '../hooks/useDirectConnect.js';
-import type { DirectConnectConfig } from '../server/directConnectManager.js';
-import { useAssistantHistory } from '../hooks/useAssistantHistory.js';
 import { SkillImprovementSurvey } from '../components/SkillImprovementSurvey.js';
 import { useSkillImprovementSurvey } from '../hooks/useSkillImprovementSurvey.js';
 import { useMoreRight } from '../moreright/useMoreRight.js';
-import { SpinnerWithVerb, BriefIdleStatus, type SpinnerMode } from '../components/Spinner.js';
+import { SpinnerWithVerb, type SpinnerMode } from '../components/Spinner.js';
 import { getSystemPrompt } from '../constants/prompts.js';
 import { buildEffectiveSystemPrompt } from '../utils/systemPrompt.js';
 import { getSystemContext, getUserContext } from '../context.js';
@@ -318,7 +314,6 @@ import {
 } from '../utils/sessionRestore.js';
 import { isBgSession, updateSessionName, updateSessionActivity } from '../utils/concurrentSessions.js';
 import { isInProcessTeammateTask, type InProcessTeammateTaskState } from '../tasks/InProcessTeammateTask/types.js';
-import { restoreRemoteAgentTasks } from '../tasks/RemoteAgentTask/RemoteAgentTask.js';
 import { BackgroundAgentSelector } from '../components/tasks/BackgroundAgentSelector.js';
 import { useInboxPoller } from '../hooks/useInboxPoller.js';
 // Dead code elimination: conditional import for loop mode
@@ -424,13 +419,8 @@ import type { HookProgress } from '../types/hooks.js';
 // For full browser interaction use Claude-in-Chrome MCP tools.
 import { CompanionSprite, CompanionFloatingBubble, MIN_COLS_FOR_FULL_SPRITE } from '../buddy/CompanionSprite.js';
 import { DevBar } from '../components/DevBar.js';
-import { UltraplanChoiceDialog } from '../components/ultraplan/UltraplanChoiceDialog.js';
-import { UltraplanLaunchDialog } from '../components/ultraplan/UltraplanLaunchDialog.js';
-import { launchUltraplan } from '../commands/ultraplan.js';
 // Session manager removed - using AppState now
-import type { RemoteSessionConfig } from '../remote/RemoteSessionManager.js';
 import { REMOTE_SAFE_COMMANDS } from '../commands.js';
-import type { RemoteMessageContent } from '../utils/teleport/api.js';
 import { FullscreenLayout, useUnseenDivider, computeUnseenDivider } from '../components/FullscreenLayout.js';
 import { isFullscreenEnvEnabled, maybeGetTmuxMouseHint, isMouseTrackingEnabled } from '../utils/fullscreen.js';
 import { AlternateScreen } from '@anthropic/ink';
@@ -450,11 +440,7 @@ import { createAttachmentMessage, getQueuedCommandAttachments } from '../utils/a
 // Stable empty array for hooks that accept MCPServerConnection[] — avoids
 // creating a new [] literal on every render in remote mode, which would
 // cause useEffect dependency changes and infinite re-render loops.
-const EMPTY_MCP_CLIENTS: MCPServerConnection[] = [];
 
-// Stable stub for useAssistantHistory's non-KAIROS branch — avoids a new
-// function identity each render, which would break composedOnScroll's memo.
-const HISTORY_STUB = { maybeLoadOlder: (_: ScrollBoxHandle) => {} };
 // Window after a user-initiated scroll during which type-into-empty does NOT
 // repin to bottom. Josh Rosen's workflow: Claude emits long output → scroll
 // up to read the start → start typing → before this fix, snapped to bottom.
@@ -743,9 +729,7 @@ export type Props = {
   // Task list id: when set, enables tasks mode that watches a task list and auto-processes tasks.
   taskListId?: string;
   // Remote session config for --remote mode (uses CCR as execution engine)
-  remoteSessionConfig?: RemoteSessionConfig;
   // Direct connect config for `claude connect` mode (connects to a claude server)
-  directConnectConfig?: DirectConnectConfig;
   // Thinking configuration to use when thinking is enabled
   thinkingConfig: ThinkingConfig;
 };
@@ -789,12 +773,8 @@ export function REPL({
   mainThreadAgentDefinition: initialMainThreadAgentDefinition,
   disableSlashCommands = false,
   taskListId,
-  remoteSessionConfig,
-  directConnectConfig,
   thinkingConfig,
 }: Props): React.ReactNode {
-  const isRemoteSession = !!remoteSessionConfig;
-
   // Env-var gates hoisted to mount-time — isEnvTruthy does toLowerCase+trim+
   // includes, and these were on the render path (hot during PageUp spam).
   const titleDisabled = useMemo(() => isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE), []);
@@ -834,8 +814,6 @@ export function REPL({
   const tasks = useAppState(s => s.tasks);
   const workerSandboxPermissions = useAppState(s => s.workerSandboxPermissions);
   const elicitation = useAppState(s => s.elicitation);
-  const ultraplanPendingChoice = useAppState(s => s.ultraplanPendingChoice);
-  const ultraplanLaunchPending = useAppState(s => s.ultraplanLaunchPending);
   const viewingAgentTaskId = useAppState(s => s.viewingAgentTaskId);
   const setAppState = useSetAppState();
 
@@ -882,7 +860,7 @@ export function REPL({
   const [localCommands, setLocalCommands] = useState(initialCommands);
 
   // Watch for skill file changes and reload all commands
-  useSkillsChange(isRemoteSession ? undefined : getProjectRoot(), setLocalCommands);
+  useSkillsChange(getProjectRoot(), setLocalCommands);
 
   // Track proactive mode for tools dependency - SleepTool filters by proactive state
   const proactiveActive = React.useSyncExternalStore(
@@ -985,7 +963,7 @@ export function REPL({
   }, [localTools, initialTools]);
 
   // Initialize plugin management
-  useManagePlugins({ enabled: !isRemoteSession });
+  useManagePlugins({});
 
   const tasksV2 = useTasksV2WithCollapseEffect();
 
@@ -998,15 +976,12 @@ export function REPL({
   // This ensures that plugin installations from repository and user settings only
   // happen after explicit user consent to trust the current working directory.
   useEffect(() => {
-    if (isRemoteSession) return;
     void performStartupChecks(setAppState);
-  }, [setAppState, isRemoteSession]);
+  }, [setAppState]);
 
   // Initialize swarm features: teammate hooks and context
   // Handles both fresh spawns and resumed teammate sessions
-  useSwarmInitialization(setAppState, initialMessages, {
-    enabled: !isRemoteSession,
-  });
+  useSwarmInitialization(setAppState, initialMessages, {});
 
   const mergedTools = useMergedTools(combinedInitialTools, mcp.tools, toolPermissionContext);
 
@@ -1031,8 +1006,8 @@ export function REPL({
   // Filter out all commands if disableSlashCommands is true
   const commands = useMemo(() => (disableSlashCommands ? [] : mergedCommands), [disableSlashCommands, mergedCommands]);
 
-  useIdeLogging(isRemoteSession ? EMPTY_MCP_CLIENTS : mcp.clients);
-  useIdeSelection(isRemoteSession ? EMPTY_MCP_CLIENTS : mcp.clients, setIDESelection);
+  useIdeLogging(mcp.clients);
+  useIdeSelection(mcp.clients, setIDESelection);
 
   const [streamMode, setStreamMode] = useState<SpinnerMode>('responding');
   // Ref mirror so onSubmit can read the latest value without adding
@@ -1086,10 +1061,6 @@ export function REPL({
   // false at the start of the next user-initiated turn.
   const [wasAborted, setWasAborted] = useState(false);
 
-  // Ref for the bridge result callback — set after useReplBridge initializes,
-  // read in the onQuery finally block to notify mobile clients that a turn ended.
-  const sendBridgeResultRef = useRef<() => void>(() => {});
-
   // Ref for the synchronous restore callback — set after restoreMessageSync is
   // defined, read in the onQuery finally block for auto-restore on interrupt.
   const restoreMessageSyncRef = useRef<(m: UserMessage) => void>(() => {});
@@ -1122,11 +1093,10 @@ export function REPL({
   const isQueryActive = React.useSyncExternalStore(queryGuard.subscribe, queryGuard.getSnapshot);
 
   // Separate loading flag for operations outside the local query guard:
-  // remote sessions (useRemoteSession / useDirectConnect) and foregrounded
+  // foregrounded
   // background tasks (useSessionBackgrounding). These don't route through
   // onQuery / queryGuard, so they need their own spinner-visibility state.
-  // Initialize true if remote mode with initial prompt (CCR processing it).
-  const [isExternalLoading, setIsExternalLoadingRaw] = React.useState(remoteSessionConfig?.hasInitialPrompt ?? false);
+  const [isExternalLoading, setIsExternalLoadingRaw] = React.useState(false);
 
   // Derived: any loading source active. Read-only — no setter. Local query
   // loading is driven by queryGuard (reserve/tryStart/end/cancelReservation),
@@ -1339,10 +1309,6 @@ export function REPL({
   >([]);
 
   // Track bridge cleanup functions for sandbox permission requests so the
-  // local dialog handler can cancel the remote prompt when the local user
-  // responds first. Keyed by host to support concurrent same-host requests.
-  const sandboxBridgeCleanupRef = useRef<Map<string, Array<() => void>>>(new Map());
-
   // -- Terminal title management
   // Session title (set via /rename or restored on resume) wins over
   // the agent name, which wins over the Haiku-extracted topic;
@@ -1498,7 +1464,7 @@ export function REPL({
   // handler's scrollToBottom can be undone. This effect fires on the render
   // where the user's message actually lands — tied to React's commit cycle,
   // so it can't race with stdin. Keyed on lastMsg identity (not messages.length)
-  // so useAssistantHistory's prepends don't spuriously repin.
+  // so lazy prepends don't spuriously repin.
   const lastMsg = messages.at(-1);
   const lastMsgIsHuman = lastMsg != null && isHumanTurn(lastMsg);
   useEffect(() => {
@@ -1506,17 +1472,6 @@ export function REPL({
       repinScroll();
     }
   }, [lastMsgIsHuman, lastMsg, repinScroll]);
-  // Assistant-chat: lazy-load remote history on scroll-up. No-op unless
-  // KAIROS build + config.viewerOnly. feature() is build-time constant so
-  // the branch is dead-code-eliminated in non-KAIROS builds (same pattern
-  // as useUnseenDivider above).
-  const assistantHistoryResult = useAssistantHistory({
-    config: remoteSessionConfig,
-    setMessages,
-    scrollRef,
-    onPrepend: shiftDivider,
-  });
-  const { maybeLoadOlder } = feature('KAIROS') ? assistantHistoryResult : HISTORY_STUB;
   // Compose useUnseenDivider's callbacks with the lazy-load trigger.
   const composedOnScroll = useCallback(
     (sticky: boolean, handle: ScrollBoxHandle) => {
@@ -1525,7 +1480,6 @@ export function REPL({
         onRepin();
       } else {
         onScrollAway(handle);
-        if (feature('KAIROS')) maybeLoadOlder(handle);
         // Dismiss the companion bubble on scroll — it's absolute-positioned
         // at bottom-right and covers transcript content. Scrolling = user is
         // trying to read something under it.
@@ -1536,7 +1490,7 @@ export function REPL({
         }
       }
     },
-    [onRepin, onScrollAway, maybeLoadOlder, setAppState],
+    [onRepin, onScrollAway, setAppState],
   );
   // Deferred SessionStart hook messages — REPL renders immediately and
   // hook messages are injected when they resolve. awaitPendingHooks()
@@ -1635,31 +1589,6 @@ export function REPL({
 
   const [inProgressToolUseIDs, setInProgressToolUseIDs] = useState<Set<string>>(new Set());
   const hasInterruptibleToolInProgressRef = useRef(false);
-
-  // Remote session hook - manages WebSocket connection and message handling for --remote mode
-  const remoteSession = useRemoteSession({
-    config: remoteSessionConfig,
-    setMessages,
-    setIsLoading: setIsExternalLoading,
-    onInit: handleRemoteInit,
-    setToolUseConfirmQueue,
-    tools: combinedInitialTools,
-    setStreamingToolUses,
-    setStreamMode,
-    setInProgressToolUseIDs,
-  });
-
-  // Direct connect hook - manages WebSocket to a claude server for `claude connect` mode
-  const directConnect = useDirectConnect({
-    config: directConnectConfig,
-    setMessages,
-    setIsLoading: setIsExternalLoading,
-    setToolUseConfirmQueue,
-    tools: combinedInitialTools,
-  });
-
-  // Use whichever remote mode is active
-  const activeRemote = directConnect.isRemoteMode ? directConnect : remoteSession;
 
   const [pastedContents, setPastedContents] = useState<Record<number, PastedContent>>({});
   const [submitCount, setSubmitCount] = useState(0);
@@ -1767,16 +1696,6 @@ export function REPL({
   const [isHelpOpen, setIsHelpOpen] = useState(false);
 
   // showBashesDialog is REPL-level so it survives PromptInput unmounting.
-  // When ultraplan approval fires while the pill dialog is open, PromptInput
-  // unmounts (focusedInputDialog → 'ultraplan-choice') but this stays true;
-  // after accepting, PromptInput remounts into an empty "No tasks" dialog
-  // (the completed ultraplan task has been filtered out). Close it here.
-  useEffect(() => {
-    if (ultraplanPendingChoice && showBashesDialog) {
-      setShowBashesDialog(false);
-    }
-  }, [ultraplanPendingChoice, showBashesDialog]);
-
   const isTerminalFocused = useTerminalFocus();
   const terminalFocusRef = useRef(isTerminalFocused);
   terminalFocusRef.current = isTerminalFocused;
@@ -2155,11 +2074,6 @@ export function REPL({
           exitRestoredWorktree();
           restoreWorktreeForResume(log.worktreeSession);
           adoptResumedSessionFile();
-          void restoreRemoteAgentTasks({
-            abortController: new AbortController(),
-            getAppState: () => store.getState(),
-            setAppState,
-          });
         } else {
           // Fork: same re-persist as /clear (conversation.ts). The clear
           // above wiped currentSessionWorktree, forkLog doesn't carry it,
@@ -2262,11 +2176,6 @@ export function REPL({
   useEffect(() => {
     if (initialMessages && initialMessages.length > 0) {
       restoreReadFileState(initialMessages, getOriginalCwd());
-      void restoreRemoteAgentTasks({
-        abortController: new AbortController(),
-        getAppState: () => store.getState(),
-        setAppState,
-      });
     }
     // Only run on mount - initialMessages shouldn't change during component lifetime
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2304,8 +2213,6 @@ export function REPL({
     | 'plugin-hint'
     | 'search-extra-tools-hint'
     | 'desktop-upsell'
-    | 'ultraplan-choice'
-    | 'ultraplan-launch'
     | undefined {
     // Exit states always take precedence
     if (isExiting || exitFlow) return undefined;
@@ -2328,12 +2235,6 @@ export function REPL({
     if (allowDialogsWithAnimation && elicitation.queue[0]) return 'elicitation';
     if (allowDialogsWithAnimation && showingCostDialog) return 'cost';
     if (allowDialogsWithAnimation && idleReturnPending) return 'idle-return';
-
-    if (feature('ULTRAPLAN') && allowDialogsWithAnimation && !isLoading && ultraplanPendingChoice)
-      return 'ultraplan-choice';
-
-    if (feature('ULTRAPLAN') && allowDialogsWithAnimation && !isLoading && ultraplanLaunchPending)
-      return 'ultraplan-launch';
 
     // Onboarding dialogs (special conditions)
     if (allowDialogsWithAnimation && showIdeOnboarding) return 'ide-onboarding';
@@ -2494,9 +2395,6 @@ export function REPL({
       }
       setPromptQueue([]);
       abortController?.abort('user-cancel');
-    } else if (activeRemote.isRemoteMode) {
-      // Remote mode: send interrupt signal to CCR
-      activeRemote.cancelRequest();
     } else {
       abortController?.abort('user-cancel');
     }
@@ -2620,56 +2518,6 @@ export function REPL({
             resolvePromise: resolveOnce,
           },
         ]);
-
-        // When the REPL bridge is connected, also forward the sandbox
-        // permission request as a can_use_tool control_request so the
-        // remote user (e.g. on claude.ai) can approve it too.
-        if (feature('BRIDGE_MODE')) {
-          const bridgeCallbacks = store.getState().replBridgePermissionCallbacks;
-          if (bridgeCallbacks) {
-            const bridgeRequestId = randomUUID();
-            bridgeCallbacks.sendRequest(
-              bridgeRequestId,
-              SANDBOX_NETWORK_ACCESS_TOOL_NAME,
-              { host: hostPattern.host },
-              randomUUID(),
-              `Allow network connection to ${hostPattern.host}?`,
-            );
-
-            const unsubscribe = bridgeCallbacks.onResponse(bridgeRequestId, response => {
-              unsubscribe();
-              const allow = response.behavior === 'allow';
-              // Resolve ALL pending requests for the same host, not just
-              // this one — mirrors the local dialog handler pattern.
-              setSandboxPermissionRequestQueue(queue => {
-                queue
-                  .filter(item => item.hostPattern.host === hostPattern.host)
-                  .forEach(item => item.resolvePromise(allow));
-                return queue.filter(item => item.hostPattern.host !== hostPattern.host);
-              });
-              // Clean up all sibling bridge subscriptions for this host
-              // (other concurrent same-host requests) before deleting.
-              const siblingCleanups = sandboxBridgeCleanupRef.current.get(hostPattern.host);
-              if (siblingCleanups) {
-                for (const fn of siblingCleanups) {
-                  fn();
-                }
-                sandboxBridgeCleanupRef.current.delete(hostPattern.host);
-              }
-            });
-
-            // Register cleanup so the local dialog handler can cancel
-            // the remote prompt and unsubscribe when the local user
-            // responds first.
-            const cleanup = () => {
-              unsubscribe();
-              bridgeCallbacks.cancelRequest(bridgeRequestId);
-            };
-            const existing = sandboxBridgeCleanupRef.current.get(hostPattern.host) ?? [];
-            existing.push(cleanup);
-            sandboxBridgeCleanupRef.current.set(hostPattern.host, existing);
-          }
-        }
       });
     },
     [setAppState, store],
@@ -3605,10 +3453,6 @@ export function REPL({
             });
           }
 
-          // Notify bridge clients that the turn is complete so mobile apps
-          // can stop the spark animation and show post-turn UI.
-          sendBridgeResultRef.current();
-
           // Capture budget info before clearing (ant-only)
           let budgetInfo: { tokens: number; limit: number; nudges: number } | undefined;
           if (feature('TOKEN_BUDGET')) {
@@ -4007,11 +3851,6 @@ export function REPL({
         }
       }
 
-      // Remote mode: skip empty input early before any state mutations
-      if (activeRemote.isRemoteMode && !input.trim()) {
-        return;
-      }
-
       // Idle-return: prompt returning users to start fresh when the
       // conversation is large and the cache is cold. tengu_willow_mode
       // controls treatment: "dialog" (blocking), "hint" (notification), "off".
@@ -4069,9 +3908,8 @@ export function REPL({
       // In both deferred cases, the stash is restored after await handlePromptSubmit.
       const isSlashCommand = !speculationAccept && input.trim().startsWith('/');
       // Submit runs "now" (not queued) when not already loading, or when
-      // accepting speculation, or in remote mode (which sends via WS and
-      // returns early without calling handlePromptSubmit).
-      const submitsNow = !isLoading || speculationAccept || activeRemote.isRemoteMode;
+      // accepting speculation.
+      const submitsNow = !isLoading || speculationAccept;
       if (stashedPrompt !== undefined && !isSlashCommand && submitsNow) {
         setInputValue(stashedPrompt.text);
         helpers.setCursorOffset(stashedPrompt.cursorOffset);
@@ -4095,9 +3933,9 @@ export function REPL({
         tipPickedThisTurnRef.current = false;
 
         // Show the placeholder in the same React batch as setInputValue('').
-        // Skip for slash/bash (they have their own echo), speculation and remote
-        // mode (both setMessages directly with no gap to bridge).
-        if (!isSlashCommand && inputMode === 'prompt' && !speculationAccept && !activeRemote.isRemoteMode) {
+        // Skip for slash/bash (they have their own echo) and speculation
+        // (both setMessages directly with no gap to bridge).
+        if (!isSlashCommand && inputMode === 'prompt' && !speculationAccept) {
           setUserInputOnProcessing(input);
           // showSpinner includes userInputOnProcessing, so the spinner appears
           // on this render. Reset timing refs now (before queryGuard.reserve()
@@ -4138,79 +3976,6 @@ export function REPL({
           setAbortController(newAbortController);
           void onQuery([], newAbortController, true, [], mainLoopModel);
         }
-        return;
-      }
-
-      // Remote mode: send input via stream-json instead of local query.
-      // Permission requests from the remote are bridged into toolUseConfirmQueue
-      // and rendered using the standard PermissionRequest component.
-      //
-      // local-jsx slash commands (e.g. /agents, /config) render UI in THIS
-      // process — they have no remote equivalent. Let those fall through to
-      // handlePromptSubmit so they execute locally. Prompt commands and
-      // plain text go to the remote.
-      if (
-        activeRemote.isRemoteMode &&
-        !(
-          isSlashCommand &&
-          commands.find(c => {
-            const name = input.trim().slice(1).split(/\s/)[0];
-            return isCommandEnabled(c) && (c.name === name || c.aliases?.includes(name!) || getCommandName(c) === name);
-          })?.type === 'local-jsx'
-        )
-      ) {
-        // Build content blocks when there are pasted attachments (images)
-        const pastedValues = Object.values(pastedContents);
-        const imageContents = pastedValues.filter(c => c.type === 'image');
-        const imagePasteIds = imageContents.length > 0 ? imageContents.map(c => c.id) : undefined;
-
-        let messageContent: string | ContentBlockParam[] = input.trim();
-        let remoteContent: RemoteMessageContent = input.trim();
-        if (pastedValues.length > 0) {
-          const contentBlocks: ContentBlockParam[] = [];
-          const remoteBlocks: Array<{ type: string; [key: string]: unknown }> = [];
-
-          const trimmedInput = input.trim();
-          if (trimmedInput) {
-            contentBlocks.push({ type: 'text', text: trimmedInput });
-            remoteBlocks.push({ type: 'text', text: trimmedInput });
-          }
-
-          for (const pasted of pastedValues) {
-            if (pasted.type === 'image') {
-              const source = {
-                type: 'base64' as const,
-                media_type: (pasted.mediaType ?? 'image/png') as
-                  | 'image/jpeg'
-                  | 'image/png'
-                  | 'image/gif'
-                  | 'image/webp',
-                data: pasted.content,
-              };
-              contentBlocks.push({ type: 'image', source });
-              remoteBlocks.push({ type: 'image', source });
-            } else {
-              contentBlocks.push({ type: 'text', text: pasted.content });
-              remoteBlocks.push({ type: 'text', text: pasted.content });
-            }
-          }
-
-          messageContent = contentBlocks;
-          remoteContent = remoteBlocks;
-        }
-
-        // Create and add user message to UI
-        // Note: empty input already handled by early return above
-        const userMessage = createUserMessage({
-          content: messageContent,
-          imagePasteIds,
-        });
-        setMessages(prev => [...prev, userMessage]);
-
-        // Send to remote session
-        await activeRemote.sendMessage(remoteContent, {
-          uuid: userMessage.uuid,
-        });
         return;
       }
 
@@ -4296,7 +4061,6 @@ export function REPL({
       setAppState,
       onBeforeQuery,
       canUseTool,
-      remoteSession,
       setMessages,
       awaitPendingHooks,
       repinScroll,
@@ -4584,8 +4348,6 @@ export function REPL({
   // the case where user resumes a conversation then quites before doing
   // anything else
   useLogMessages(messages, messages.length === initialMessages?.length);
-
-  sendBridgeResultRef.current = () => {};
 
   useAfterFirstRender();
 
@@ -4902,14 +4664,7 @@ export function REPL({
 
   // Scheduled tasks from .claude/scheduled_tasks.json (CronCreate/Delete/List)
   if (feature('AGENT_TRIGGERS')) {
-    // Assistant mode bypasses the isLoading gate (the proactive tick →
-    // Sleep → tick loop would otherwise starve the scheduler).
-    // kairosEnabled is set once in initialState (main.tsx) and never mutated — no
-    // subscription needed. The tengu_kairos_cron runtime gate is checked inside
-    // useScheduledTasks's effect (not here) since wrapping a hook call in a dynamic
-    // condition would break rules-of-hooks.
-    const assistantMode = store.getState().kairosEnabled;
-    useScheduledTasks!({ isLoading, assistantMode, setMessages });
+    useScheduledTasks!({ isLoading, setMessages });
   }
 
   // Note: Permission polling is now handled by useInboxPoller
@@ -5484,9 +5239,7 @@ export function REPL({
           // exists — without one, ctrl+c falls through to CancelRequestHandler.
           <ScrollKeybindingHandler
             scrollRef={scrollRef}
-            // Yield wheel/ctrl+u/d to UltraplanChoiceDialog's own scroll
-            // handler while the modal is showing.
-            isActive={focusedInputDialog !== 'ultraplan-choice'}
+            isActive
             // g/G/j/k/ctrl+u/ctrl+d would eat keystrokes the search bar
             // wants. Off while searching.
             isModal={!searchOpen}
@@ -5762,12 +5515,7 @@ export function REPL({
                   leaderIsIdle={!isLoading}
                 />
               )}
-              {!showSpinner &&
-                !isLoading &&
-                !userInputOnProcessing &&
-                !hasRunningTeammates &&
-                isBriefOnly &&
-                !viewedAgentTask && <BriefIdleStatus />}
+              {!showSpinner && !isLoading && !userInputOnProcessing && !hasRunningTeammates && false}
             </>
           }
           bottom={
@@ -5845,16 +5593,6 @@ export function REPL({
                           .forEach(item => item.resolvePromise(allow));
                         return queue.filter(item => item.hostPattern.host !== approvedHost);
                       });
-
-                      // Clean up bridge subscriptions and cancel remote prompts
-                      // for this host since the local user already responded.
-                      const cleanups = sandboxBridgeCleanupRef.current.get(approvedHost);
-                      if (cleanups) {
-                        for (const fn of cleanups) {
-                          fn();
-                        }
-                        sandboxBridgeCleanupRef.current.delete(approvedHost);
-                      }
                     }}
                   />
                 )}
@@ -6118,79 +5856,6 @@ export function REPL({
                 {focusedInputDialog === 'desktop-upsell' && (
                   <DesktopUpsellStartup onDone={() => setShowDesktopUpsellStartup(false)} />
                 )}
-
-                {feature('ULTRAPLAN')
-                  ? focusedInputDialog === 'ultraplan-choice' &&
-                    ultraplanPendingChoice && (
-                      <UltraplanChoiceDialog
-                        plan={ultraplanPendingChoice.plan}
-                        sessionId={ultraplanPendingChoice.sessionId}
-                        taskId={ultraplanPendingChoice.taskId}
-                        setMessages={setMessages}
-                        readFileState={readFileState.current}
-                        getAppState={() => store.getState()}
-                        setConversationId={setConversationId}
-                      />
-                    )
-                  : null}
-
-                {feature('ULTRAPLAN')
-                  ? focusedInputDialog === 'ultraplan-launch' &&
-                    ultraplanLaunchPending && (
-                      <UltraplanLaunchDialog
-                        onChoice={(choice, opts) => {
-                          const blurb = ultraplanLaunchPending.blurb;
-                          setAppState(prev =>
-                            prev.ultraplanLaunchPending ? { ...prev, ultraplanLaunchPending: undefined } : prev,
-                          );
-                          if (choice === 'cancel') return;
-                          // Command's onDone used display:'skip', so add the
-                          // echo here — gives immediate feedback before the
-                          // ~5s teleportToRemote resolves.
-                          setMessages(prev => [
-                            ...prev,
-                            createCommandInputMessage(formatCommandInputTags('ultraplan', blurb)),
-                          ]);
-                          const appendStdout = (msg: string) =>
-                            setMessages(prev => [
-                              ...prev,
-                              createCommandInputMessage(
-                                `<${LOCAL_COMMAND_STDOUT_TAG}>${escapeXml(msg)}</${LOCAL_COMMAND_STDOUT_TAG}>`,
-                              ),
-                            ]);
-                          // Defer the second message if a query is mid-turn
-                          // so it lands after the assistant reply, not
-                          // between the user's prompt and the reply.
-                          const appendWhenIdle = (msg: string) => {
-                            if (!queryGuard.isActive) {
-                              appendStdout(msg);
-                              return;
-                            }
-                            const unsub = queryGuard.subscribe(() => {
-                              if (queryGuard.isActive) return;
-                              unsub();
-                              // Skip if the user stopped ultraplan while we
-                              // were waiting — avoids a stale "Monitoring
-                              // <url>" message for a session that's gone.
-                              if (!store.getState().ultraplanSessionUrl) return;
-                              appendStdout(msg);
-                            });
-                          };
-                          void launchUltraplan({
-                            blurb,
-                            promptIdentifier: opts?.promptIdentifier,
-                            getAppState: () => store.getState(),
-                            setAppState,
-                            signal: createAbortController().signal,
-                            disconnectedBridge: opts?.disconnectedBridge,
-                            onSessionReady: appendWhenIdle,
-                          })
-                            .then(appendStdout)
-                            .catch(logError);
-                        }}
-                      />
-                    )
-                  : null}
 
                 {mrRender()}
 

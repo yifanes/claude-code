@@ -69,18 +69,8 @@ export function onChangeAppState({
     const prevExternal = toExternalPermissionMode(prevMode)
     const newExternal = toExternalPermissionMode(newMode)
     if (prevExternal !== newExternal) {
-      // Ultraplan = first plan cycle only. The initial control_request
-      // sets mode and isUltraplanMode atomically, so the flag's
-      // transition gates it. null per RFC 7396 (removes the key).
-      const isUltraplan =
-        newExternal === 'plan' &&
-        newState.isUltraplanMode &&
-        !oldState.isUltraplanMode
-          ? true
-          : null
       notifySessionMetadataChanged({
         permission_mode: newExternal,
-        is_ultraplan_mode: isUltraplan,
       })
     }
     notifyPermissionModeChanged(newMode)

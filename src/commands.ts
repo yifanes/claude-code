@@ -1,6 +1,5 @@
 // biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
 import addDir from './commands/add-dir/index.js'
-import autofixPr from './commands/autofix-pr/index.js'
 import btw from './commands/btw/index.js'
 import clear from './commands/clear/index.js'
 import color from './commands/color/index.js'
@@ -34,13 +33,11 @@ import pr_comments from './commands/pr_comments/index.js'
 import releaseNotes from './commands/release-notes/index.js'
 import rename from './commands/rename/index.js'
 import resume from './commands/resume/index.js'
-import review, { ultrareview } from './commands/review.js'
-import session from './commands/session/index.js'
+import review from './commands/review.js'
 import share from './commands/share/index.js'
 import skills from './commands/skills/index.js'
 import status from './commands/status/index.js'
 import tasks from './commands/tasks/index.js'
-import teleport from './commands/teleport/index.js'
 import scheduleCommand from './commands/schedule/index.js'
 import localMemoryCommand from './commands/local-memory/index.js'
 import securityReview from './commands/security-review.js'
@@ -56,9 +53,6 @@ const proactive =
   feature('PROACTIVE') || feature('KAIROS')
     ? require('./commands/proactive.js').default
     : null
-const assistantCommand = feature('KAIROS')
-  ? require('./commands/assistant/index.js').default
-  : null
 const monitorCmd = feature('MONITOR_TOOL')
   ? require('./commands/monitor.js').default
   : null
@@ -75,9 +69,6 @@ const clearSkillIndexCache = feature('EXPERIMENTAL_SKILL_SEARCH')
   : null
 const subscribePr = feature('KAIROS_GITHUB_WEBHOOKS')
   ? require('./commands/subscribe-pr.js').default
-  : null
-const ultraplan = feature('ULTRAPLAN')
-  ? require('./commands/ultraplan.js').default
   : null
 const torch = feature('TORCH') ? require('./commands/torch.js').default : null
 const daemonCmd = feature('BG_SESSIONS')
@@ -254,14 +245,12 @@ const COMMANDS = memoize((): Command[] => [
   reloadPlugins,
   rename,
   resume,
-  session,
   skills,
   status,
   statusline,
   tag,
   theme,
   review,
-  ultrareview,
   rewind,
   securityReview,
   terminalSetup,
@@ -280,7 +269,6 @@ const COMMANDS = memoize((): Command[] => [
   ...(proactive ? [proactive] : []),
   ...(monitorCmd ? [monitorCmd] : []),
   ...(coordinatorCmd ? [coordinatorCmd] : []),
-  ...(assistantCommand ? [assistantCommand] : []),
   permissions,
   plan,
   privacySettings,
@@ -290,7 +278,6 @@ const COMMANDS = memoize((): Command[] => [
   ...(!isUsing3PServices() ? [logout, login()] : []),
   passes,
   tasks,
-  ...(ultraplan ? [ultraplan] : []),
   ...(torch ? [torch] : []),
   ...(daemonCmd ? [daemonCmd] : []),
   ...(jobCmd ? [jobCmd] : []),
@@ -299,7 +286,6 @@ const COMMANDS = memoize((): Command[] => [
   recap,
   skillLearning,
   skillSearch,
-  autofixPr,
   commit,
   commitPushPr,
   version,
@@ -311,7 +297,6 @@ const COMMANDS = memoize((): Command[] => [
   breakCache,
   breakCacheNonInteractive,
   share,
-  teleport,
   tui,
   tuiNonInteractive,
   onboarding,
@@ -578,7 +563,6 @@ export const getSlashCommandToolSkills = memoize(
  * 2. Preserving local-only commands in REPL's handleRemoteInit after CCR filters
  */
 export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
-  session, // Shows QR code / URL for remote session
   exit, // Exit the TUI
   clear, // Clear screen
   help, // Show help

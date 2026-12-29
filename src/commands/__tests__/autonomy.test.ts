@@ -354,7 +354,5 @@ describe('/autonomy', () => {
     expect(result).toContain('Pipes disabled.')
     expect(result).toContain('## Runtime')
     expect(result).toContain('Daemon:')
-    expect(result).toContain('## Remote Control')
-    expect(result).toContain('Remote Control:')
   })
 })

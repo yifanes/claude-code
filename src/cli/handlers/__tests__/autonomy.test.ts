@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdir, rm, writeFile } from 'fs/promises'
+import { mkdir, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
@@ -65,39 +65,20 @@ describe('autonomy CLI handler', () => {
   })
 
   test('prints deep status for CLI status --deep', async () => {
-    await mkdir(join(tempDir, '.claude'), { recursive: true })
-    await writeFile(
-      join(tempDir, '.claude', 'remote-trigger-audit.jsonl'),
-      `${JSON.stringify({
-        auditId: 'audit-1',
-        createdAt: 1,
-        action: 'list',
-        ok: true,
-        status: 200,
-      })}\n`,
-    )
-
     const output = await getAutonomyStatusText({ deep: true, rootDir: tempDir })
 
     expect(output).toContain('# Autonomy Deep Status')
     expect(output).toContain('## Workflow Runs')
     expect(output).toContain('## Pipes')
-    expect(output).toContain('## Remote Control')
-    expect(output).toContain('## RemoteTrigger')
   })
 
   test('prints individual deep status sections for panel actions', async () => {
     const pipes = await getAutonomyDeepSectionText('pipes', {
       rootDir: tempDir,
     })
-    const remoteControl = await getAutonomyDeepSectionText('remote-control', {
-      rootDir: tempDir,
-    })
 
     expect(pipes).toContain('# Pipes')
     expect(pipes).toContain('Pipes disabled.')
-    expect(remoteControl).toContain('# Remote Control')
-    expect(remoteControl).toContain('Remote Control:')
   })
 
   test('lists, inspects, cancels, and resumes flows from CLI handlers', async () => {

@@ -2,11 +2,8 @@
 import { Box, Text, stringWidth } from '@anthropic/ink';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { computeGlimmerIndex, computeShimmerSegments, SHIMMER_INTERVAL_MS } from '../bridge/bridgeStatusUtil.js';
+import { computeGlimmerIndex, computeShimmerSegments, SHIMMER_INTERVAL_MS } from './Spinner/shimmer.js';
 import { feature } from 'bun:bundle';
-import { getKairosActive, getUserMsgOptIn } from '../bootstrap/state.js';
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js';
-import { isEnvTruthy } from '../utils/envUtils.js';
 import { count } from '../utils/array.js';
 import sample from 'lodash-es/sample.js';
 import { formatDuration, formatNumber } from '../utils/format.js';
@@ -70,33 +67,7 @@ type Props = {
   leaderIsIdle?: boolean;
 };
 
-// Thin wrapper: branches on isBriefOnly so the two variants have independent
-// hook call chains. Without this split, toggling /brief mid-render would
-// violate Rules of Hooks (the inner variant calls ~10 more hooks).
 export function SpinnerWithVerb(props: Props): React.ReactNode {
-  const isBriefOnly = useAppState(s => s.isBriefOnly);
-  // REPL overrides isBriefOnly→false when viewing a teammate transcript
-  // (see isBriefOnly={viewedTeammateTask ? false : isBriefOnly}). That
-  // prop isn't threaded here, so replicate the gate from the store —
-  // teammate view needs the real spinner (which shows teammate status).
-  const viewingAgentTaskId = useAppState(s => s.viewingAgentTaskId);
-  // Hoisted to mount-time — this component re-renders at animation framerate.
-  const briefEnvEnabledRaw = useMemo(() => isEnvTruthy(process.env.CLAUDE_CODE_BRIEF), []);
-  const briefEnvEnabled = feature('KAIROS') || feature('KAIROS_BRIEF') ? briefEnvEnabledRaw : false;
-
-  // Runtime gate mirrors isBriefEnabled() but inlined — importing from
-  // BriefTool.ts would leak tool-name strings into external builds. Single
-  // spinner instance → hooks stay unconditional (two subs, negligible).
-  if (
-    (feature('KAIROS') || feature('KAIROS_BRIEF')) &&
-    (getKairosActive() ||
-      (getUserMsgOptIn() && (briefEnvEnabled || getFeatureValue_CACHED_MAY_BE_STALE('tengu_kairos_brief', false)))) &&
-    isBriefOnly &&
-    !viewingAgentTaskId
-  ) {
-    return <BriefSpinner mode={props.mode} overrideMessage={props.overrideMessage} />;
-  }
-
   return <SpinnerWithVerbInner {...props} />;
 }
 
@@ -398,126 +369,6 @@ function SpinnerWithVerbInner({
     </Box>
   );
 }
-
-// Brief/assistant mode spinner: single status line. PromptInput drops its
-// own marginTop when isBriefOnly is active, so this component owns the
-// 2-row footprint between messages and input. Footprint is [blank, content]
-// — one blank row above (breathing room under the messages list), spinner
-// flush against the input bar. PromptInput's absolute-positioned
-// Notifications overlay compensates with marginTop=-2 in brief mode
-// (PromptInput.tsx:~2928) so it floats into the blank row above the
-// spinner, not over the spinner content. Paired with BriefIdleStatus which
-// keeps the same footprint when idle.
-type BriefSpinnerProps = {
-  mode: SpinnerMode;
-  overrideMessage?: string | null;
-};
-
-function BriefSpinner({ mode, overrideMessage }: BriefSpinnerProps): React.ReactNode {
-  const settings = useSettings();
-  const reducedMotion = settings.prefersReducedMotion ?? false;
-  const [randomVerb] = useState(() => sample(getSpinnerVerbs()) ?? 'Working');
-  const verb = overrideMessage ?? randomVerb;
-  const connStatus = useAppState(s => s.remoteConnectionStatus);
-
-  // Track CLI activity so OS/IDE "busy" indicators fire in brief mode too
-  useEffect(() => {
-    const operationId = 'spinner-' + mode;
-    activityManager.startCLIActivity(operationId);
-    return () => {
-      activityManager.endCLIActivity(operationId);
-    };
-  }, [mode]);
-
-  // Drive both dot cycle and shimmer from the shared clock. The viewport
-  // ref is unused — the spinner unmounts on turn end so viewport-based
-  // pausing isn't needed.
-  const [, time] = useAnimationFrame(reducedMotion ? null : 120);
-
-  // Local tasks + remote tasks are mutually exclusive (viewer mode has an
-  // empty local AppState.tasks; local mode has remoteBackgroundTaskCount=0).
-  // Summing avoids a mode branch.
-  const runningCount = useAppState(s => count(Object.values(s.tasks), isBackgroundTask) + s.remoteBackgroundTaskCount);
-
-  // Connection trouble overrides the verb — `claude assistant` is a pure viewer,
-  // nothing useful is happening while the WS is down.
-  const showConnWarning = connStatus === 'reconnecting' || connStatus === 'disconnected';
-  const connText = connStatus === 'reconnecting' ? 'Reconnecting' : 'Disconnected';
-
-  // Dots padded to a fixed 3 columns so the right-aligned count doesn't
-  // jitter as the cycle advances.
-  const dotFrame = Math.floor(time / 300) % 3;
-  const dots = reducedMotion ? '…  ' : '.'.repeat(dotFrame + 1).padEnd(3);
-
-  // Shimmer: reverse-sweep highlight across the verb. Skip for connection
-  // warnings (shimmer reads as "working"; Reconnecting/Disconnected is not).
-  const verbWidth = useMemo(() => stringWidth(verb), [verb]);
-  const glimmerIndex =
-    reducedMotion || showConnWarning ? -100 : computeGlimmerIndex(Math.floor(time / SHIMMER_INTERVAL_MS), verbWidth);
-  const { before, shimmer, after } = computeShimmerSegments(verb, glimmerIndex);
-
-  const { columns } = useTerminalSize();
-  const rightText = runningCount > 0 ? `${runningCount} in background` : '';
-  // Manual right-align via space padding — flexGrow spacers inside
-  // FullscreenLayout's `main` slot don't resolve a width and caused the
-  // diff engine to miss dot-frame updates.
-  const leftWidth = (showConnWarning ? stringWidth(connText) : verbWidth) + 3;
-  const pad = Math.max(1, columns - 2 - leftWidth - stringWidth(rightText));
-
-  return (
-    <Box flexDirection="row" width="100%" marginTop={1} paddingLeft={2}>
-      {showConnWarning ? (
-        <Text color="error">{connText + dots}</Text>
-      ) : (
-        <>
-          {before ? <Text dimColor>{before}</Text> : null}
-          {shimmer ? <Text>{shimmer}</Text> : null}
-          {after ? <Text dimColor>{after}</Text> : null}
-          <Text dimColor>{dots}</Text>
-        </>
-      )}
-      {rightText ? (
-        <>
-          <Text>{' '.repeat(pad)}</Text>
-          <Text color="subtle">{rightText}</Text>
-        </>
-      ) : null}
-    </Box>
-  );
-}
-
-// Idle placeholder for brief mode. Same 2-row [blank, content] footprint
-// as BriefSpinner so the input bar never jumps when toggling between
-// working/idle/disconnected. See BriefSpinner's comment for the
-// Notifications overlay coupling.
-export function BriefIdleStatus(): React.ReactNode {
-  const connStatus = useAppState(s => s.remoteConnectionStatus);
-  const runningCount = useAppState(s => count(Object.values(s.tasks), isBackgroundTask) + s.remoteBackgroundTaskCount);
-  const { columns } = useTerminalSize();
-
-  const showConnWarning = connStatus === 'reconnecting' || connStatus === 'disconnected';
-  const connText = connStatus === 'reconnecting' ? 'Reconnecting…' : 'Disconnected';
-  const leftText = showConnWarning ? connText : '';
-  const rightText = runningCount > 0 ? `${runningCount} in background` : '';
-
-  if (!leftText && !rightText) return <Box height={2} />;
-
-  const pad = Math.max(1, columns - 2 - stringWidth(leftText) - stringWidth(rightText));
-  return (
-    <Box marginTop={1} paddingLeft={2}>
-      <Text>
-        {leftText ? <Text color="error">{leftText}</Text> : null}
-        {rightText ? (
-          <>
-            <Text>{' '.repeat(pad)}</Text>
-            <Text color="subtle">{rightText}</Text>
-          </>
-        ) : null}
-      </Text>
-    </Box>
-  );
-}
-
 export function Spinner(): React.ReactNode {
   const settings = useSettings();
   const reducedMotion = settings.prefersReducedMotion ?? false;

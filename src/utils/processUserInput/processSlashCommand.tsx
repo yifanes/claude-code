@@ -153,19 +153,13 @@ async function executeForkedSlashCommand(
   // isMeta prompts are hidden. Outside assistant mode, context:fork commands
   // are user-invoked skills (/commit etc.) that should run synchronously
   // with the progress UI.
-  const appState = await context.getAppState();
   const allowBackgroundForkedSlashCommands = context.options.allowBackgroundForkedSlashCommands === true;
   if (allowBackgroundForkedSlashCommands) {
     assertBackgroundForkedSlashCommandTestOverrideAllowed();
   }
-  let canRunBackgroundForkedSlashCommand = false;
-  if (appState.kairosEnabled) {
-    if (feature('KAIROS')) {
-      canRunBackgroundForkedSlashCommand = true;
-    } else if (allowBackgroundForkedSlashCommands) {
-      canRunBackgroundForkedSlashCommand = true;
-    }
-  }
+  // Only reachable through the test-only allowBackgroundForkedSlashCommands
+  // override now that assistant mode is gone.
+  const canRunBackgroundForkedSlashCommand = allowBackgroundForkedSlashCommands;
   if (canRunBackgroundForkedSlashCommand) {
     // Standalone abortController — background subagents survive main-thread
     // ESC (same policy as AgentTool's async path). They're cron-driven; if
