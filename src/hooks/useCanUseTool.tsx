@@ -249,8 +249,6 @@ function useCanUseTool(
                     result,
                     awaitAutomatedChecksBeforeDialog: appState.toolPermissionContext.awaitAutomatedChecksBeforeDialog,
                     bridgeCallbacks: undefined,
-                    channelCallbacks:
-                      feature('KAIROS') || feature('KAIROS_CHANNELS') ? appState.channelPermissionCallbacks : undefined,
                   },
                   resolve,
                 );

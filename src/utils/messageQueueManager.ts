@@ -361,18 +361,9 @@ export function isQueuedCommandEditable(cmd: QueuedCommand): boolean {
 }
 
 /**
- * Whether this queued command should render in the queue preview under the
- * prompt. Superset of editable — channel messages show (so the keyboard user
- * sees what arrived) but stay non-editable (raw XML).
+ * Whether this queued command should render in the queue preview under the prompt.
  */
 export function isQueuedCommandVisible(cmd: QueuedCommand): boolean {
-  if (
-    (feature('KAIROS') || feature('KAIROS_CHANNELS')) &&
-    (cmd as Record<string, unknown>).origin !== undefined &&
-    ((cmd as Record<string, unknown>).origin as Record<string, unknown>)
-      ?.kind === 'channel'
-  )
-    return true
   return isQueuedCommandEditable(cmd)
 }
 

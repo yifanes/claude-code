@@ -6,7 +6,6 @@ import { useAppState, useSetAppState } from 'src/state/AppState.js';
 import type { PermissionMode } from 'src/utils/permissions/PermissionMode.js';
 import {
   getIsRemoteMode,
-  getKairosActive,
   getMainThreadAgentType,
   getOriginalCwd,
   getSdkBetas,
@@ -203,9 +202,6 @@ function GoalPill(): React.ReactNode {
 }
 
 export function statusLineShouldDisplay(settings: ReadonlySettings): boolean {
-  // Assistant mode: statusline fields (model, permission mode, cwd) reflect the
-  // REPL/daemon process, not what the agent child is actually running. Hide it.
-  if (feature('KAIROS') && getKairosActive()) return false;
   // Show the status line when explicitly enabled, or when a statusLine command
   // is configured (backward compatibility for users who set statusLine.command
   // without toggling statusLineEnabled). Only hide when explicitly disabled.

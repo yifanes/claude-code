@@ -3,14 +3,7 @@ import { appendFileSync } from 'fs';
 import React from 'react';
 import { logEvent } from 'src/services/analytics/index.js';
 import { gracefulShutdown, gracefulShutdownSync } from 'src/utils/gracefulShutdown.js';
-import {
-  type ChannelEntry,
-  getAllowedChannels,
-  setAllowedChannels,
-  setHasDevChannels,
-  setSessionTrustAccepted,
-  setStatsStore,
-} from './bootstrap/state.js';
+import { setSessionTrustAccepted, setStatsStore } from './bootstrap/state.js';
 import type { Command } from './commands.js';
 import { createStatsStore, type StatsStore } from './context/stats.js';
 import { getSystemContext } from './context.js';
@@ -134,7 +127,6 @@ export async function showSetupScreens(
   allowDangerouslySkipPermissions: boolean,
   commands?: Command[],
   claudeInChrome?: boolean,
-  devChannels?: ChannelEntry[],
 ): Promise<boolean> {
   if (
     process.env.NODE_ENV === 'test' ||
@@ -267,26 +259,6 @@ export async function showSetupScreens(
   ) {
     const { BypassPermissionsModeDialog } = await import('./components/BypassPermissionsModeDialog.js');
     await showSetupDialog(root, done => <BypassPermissionsModeDialog onAccept={done} />);
-  }
-
-  // --dangerously-load-development-channels confirmation. On accept, append
-  // dev channels to any --channels list already set in main.tsx. Org policy
-  // is NOT bypassed — gateChannelServer() still runs; this flag only exists
-  // to sidestep the --channels approved-server allowlist.
-  if (devChannels && devChannels.length > 0) {
-    const { DevChannelsDialog } = await import('./components/DevChannelsDialog.js');
-    await showSetupDialog(root, done => (
-      <DevChannelsDialog
-        channels={devChannels}
-        onAccept={() => {
-          // Mark dev entries per-entry so the allowlist bypass doesn't leak
-          // to --channels entries when both flags are passed.
-          setAllowedChannels([...getAllowedChannels(), ...devChannels.map(c => ({ ...c, dev: true }))]);
-          setHasDevChannels(true);
-          void done();
-        }}
-      />
-    ));
   }
 
   return onboardingShown;

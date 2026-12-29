@@ -77,12 +77,6 @@ function PromptInputQueuedCommandsImpl(): React.ReactNode {
   const queuedCommands = useCommandQueue();
   const viewingAgent = useAppState(s => !!s.viewingAgentTaskId);
   // Brief layout: dim queue items + skip the paddingX (brief messages
-  // already indent themselves). Gate mirrors the brief-spinner/message
-  // check elsewhere — no teammate-view override needed since this
-  // component early-returns when viewing a teammate.
-  const isBriefOnlyState = useAppState(s => s.isBriefOnly);
-  const useBriefLayout = feature('KAIROS') || feature('KAIROS_BRIEF') ? isBriefOnlyState : false;
-
   // createUserMessage mints a fresh UUID per call; without memoization, streaming
   // re-renders defeat Message's areMessagePropsEqual (compares uuid) → flicker.
   const messages = useMemo(() => {
@@ -115,7 +109,7 @@ function PromptInputQueuedCommandsImpl(): React.ReactNode {
   return (
     <Box marginTop={1} flexDirection="column">
       {messages.map((message, i) => (
-        <QueuedMessageProvider key={i} isFirst={i === 0} useBriefLayout={useBriefLayout}>
+        <QueuedMessageProvider key={i} isFirst={i === 0}>
           <Message
             message={message}
             lookups={EMPTY_LOOKUPS}

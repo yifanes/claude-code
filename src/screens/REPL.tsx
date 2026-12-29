@@ -318,13 +318,12 @@ import { BackgroundAgentSelector } from '../components/tasks/BackgroundAgentSele
 import { useInboxPoller } from '../hooks/useInboxPoller.js';
 // Dead code elimination: conditional import for loop mode
 /* eslint-disable @typescript-eslint/no-require-imports */
-const proactiveModule = feature('PROACTIVE') || feature('KAIROS') ? require('../proactive/index.js') : null;
+const proactiveModule = feature('PROACTIVE') ? require('../proactive/index.js') : null;
 const PROACTIVE_NO_OP_SUBSCRIBE = (_cb: () => void) => () => {};
 const PROACTIVE_FALSE = () => false;
 const PROACTIVE_NULL = (): number | null => null;
 const SUGGEST_BG_PR_NOOP = (_p: string, _n: string): boolean => false;
-const useProactive =
-  feature('PROACTIVE') || feature('KAIROS') ? require('../proactive/useProactive.js').useProactive : null;
+const useProactive = feature('PROACTIVE') ? require('../proactive/useProactive.js').useProactive : null;
 const useScheduledTasks = feature('AGENT_TRIGGERS') ? require('../hooks/useScheduledTasks.js').useScheduledTasks : null;
 const useGoalContinuation: typeof import('../hooks/useGoalContinuation.js').useGoalContinuation | null = feature('GOAL')
   ? require('../hooks/useGoalContinuation.js').useGoalContinuation
@@ -872,18 +871,7 @@ export function REPL({
     proactiveModule?.getNextTickAt ?? PROACTIVE_NULL,
   );
 
-  // BriefTool.isEnabled() reads getUserMsgOptIn() from bootstrap state, which
-  // /brief flips mid-session alongside isBriefOnly. The memo below needs a
-  // React-visible dep to re-run getTools() when that happens; isBriefOnly is
-  // the AppState mirror that triggers the re-render. Without this, toggling
-  // /brief mid-session leaves the stale tool list (no SendUserMessage) and
-  // the model emits plain text the brief filter hides.
-  const isBriefOnly = useAppState(s => s.isBriefOnly);
-
-  const localTools = useMemo(
-    () => getTools(toolPermissionContext),
-    [toolPermissionContext, proactiveActive, isBriefOnly],
-  );
+  const localTools = useMemo(() => getTools(toolPermissionContext), [toolPermissionContext, proactiveActive]);
 
   useKickOffCheckAndDisableAutoModeIfNeeded();
 
@@ -1888,9 +1876,8 @@ export function REPL({
     // Hide spinner when waiting for leader to approve permission request
     !pendingWorkerRequest &&
     !onlySleepToolActive &&
-    // Hide spinner when streaming text is visible (the text IS the feedback),
-    // but keep it when isBriefOnly suppresses the streaming text display
-    (!visibleStreamingText || isBriefOnly);
+    // Hide spinner when streaming text is visible (the text IS the feedback)
+    !visibleStreamingText;
 
   // Check if any permission or ask question prompt is currently visible
   // This is used to prevent the survey from opening while prompts are active
@@ -2343,7 +2330,7 @@ export function REPL({
 
     // Pause proactive mode so the user gets control back.
     // It will resume when they submit their next input (see onSubmit).
-    if (feature('PROACTIVE') || feature('KAIROS')) {
+    if (feature('PROACTIVE')) {
       proactiveModule?.pauseProactive();
     }
 
@@ -2905,7 +2892,7 @@ export function REPL({
             // stale memoized rows remount with post-compact content.
             setConversationId(randomUUID());
             // Compaction succeeded — clear the context-blocked flag so ticks resume
-            if (feature('PROACTIVE') || feature('KAIROS')) {
+            if (feature('PROACTIVE')) {
               proactiveModule?.setContextBlocked(false);
             }
           } else if (
@@ -2946,7 +2933,7 @@ export function REPL({
           // Block ticks on API errors to prevent tick → error → tick
           // runaway loops (e.g., auth failure, rate limit, blocking limit).
           // Cleared on compact boundary (above) or successful response (below).
-          if (feature('PROACTIVE') || feature('KAIROS')) {
+          if (feature('PROACTIVE')) {
             if (newMessage.type === 'assistant' && 'isApiErrorMessage' in newMessage && newMessage.isApiErrorMessage) {
               proactiveModule?.setContextBlocked(true);
             } else if (newMessage.type === 'assistant') {
@@ -3151,7 +3138,7 @@ export function REPL({
           // Bump conversationId so Messages.tsx row keys change and
           // stale memoized rows remount with post-compact content.
           setConversationId(randomUUID());
-          if (feature('PROACTIVE') || feature('KAIROS')) {
+          if (feature('PROACTIVE')) {
             proactiveModule?.setContextBlocked(false);
           }
         }
@@ -3204,9 +3191,7 @@ export function REPL({
       const userContext = {
         ...baseUserContext,
         ...getCoordinatorUserContext(freshMcpClients, isScratchpadEnabled() ? getScratchpadDir() : undefined),
-        ...((feature('PROACTIVE') || feature('KAIROS')) &&
-        proactiveModule?.isProactiveActive() &&
-        !terminalFocusRef.current
+        ...(feature('PROACTIVE') && proactiveModule?.isProactiveActive() && !terminalFocusRef.current
           ? {
               terminalFocus: 'The terminal is unfocused \u2014 the user is not actively watching.',
             }
@@ -3683,7 +3668,7 @@ export function REPL({
       repinScroll();
 
       // Resume loop mode if paused
-      if (feature('PROACTIVE') || feature('KAIROS')) {
+      if (feature('PROACTIVE')) {
         proactiveModule?.resumeProactive();
       }
 
@@ -5473,7 +5458,6 @@ export function REPL({
                 onOpenRateLimitOptions={handleOpenRateLimitOptions}
                 isLoading={isLoading}
                 streamingText={isLoading && !viewedAgentTask ? visibleStreamingText : null}
-                isBriefOnly={viewedAgentTask ? false : isBriefOnly}
                 unseenDivider={viewedAgentTask ? undefined : unseenDivider}
                 scrollRef={isFullscreenEnvEnabled() ? scrollRef : undefined}
                 trackStickyPrompt={isFullscreenEnvEnabled() ? true : undefined}
@@ -6025,7 +6009,7 @@ export function REPL({
                       }
                       // Partial compact bypasses handleMessageFromStream — clear
                       // the context-blocked flag so proactive ticks resume.
-                      if (feature('PROACTIVE') || feature('KAIROS')) {
+                      if (feature('PROACTIVE')) {
                         proactiveModule?.setContextBlocked(false);
                       }
                       setConversationId(randomUUID());

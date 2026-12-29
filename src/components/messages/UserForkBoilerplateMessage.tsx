@@ -22,12 +22,5 @@ export function UserForkBoilerplateMessage({ param, addMargin, isTranscriptMode,
     ? afterTag.slice(FORK_DIRECTIVE_PREFIX.length)
     : afterTag;
 
-  return (
-    <UserPromptMessage
-      addMargin={addMargin}
-      param={{ type: 'text', text: userPrompt }}
-      isTranscriptMode={isTranscriptMode}
-      timestamp={timestamp}
-    />
-  );
+  return <UserPromptMessage addMargin={addMargin} param={{ type: 'text', text: userPrompt }} />;
 }

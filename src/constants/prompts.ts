@@ -68,10 +68,9 @@ import { getCurrentMode } from 'src/modes/store.js'
 
 // Dead code elimination: conditional imports for feature-gated modules
 /* eslint-disable @typescript-eslint/no-require-imports */
-const proactiveModule =
-  feature('PROACTIVE') || feature('KAIROS')
-    ? require('../proactive/index.js')
-    : null
+const proactiveModule = feature('PROACTIVE')
+  ? require('../proactive/index.js')
+  : null
 const DISCOVER_SKILLS_TOOL_NAME: string | null = feature(
   'EXPERIMENTAL_SKILL_SEARCH',
 )
@@ -431,10 +430,7 @@ export async function getSystemPrompt(
   const settings = getInitialSettings()
   const enabledTools = new Set(tools.map(_ => _.name))
 
-  if (
-    (feature('PROACTIVE') || feature('KAIROS')) &&
-    proactiveModule?.isProactiveActive()
-  ) {
+  if (feature('PROACTIVE') && proactiveModule?.isProactiveActive()) {
     logForDebugging(`[SystemPrompt] path=simple-proactive`)
     return [
       `\nYou are an autonomous agent. Use the available tools to do useful work.
@@ -775,7 +771,7 @@ The scratchpad directory is session-specific, isolated from the user's project, 
 const SUMMARIZE_TOOL_RESULTS_SECTION = `When working with tool results, write down any important information you might need later in your response, as the original tool result may be cleared later.`
 
 function getProactiveSection(): string | null {
-  if (!(feature('PROACTIVE') || feature('KAIROS'))) return null
+  if (!feature('PROACTIVE')) return null
   if (!proactiveModule?.isProactiveActive()) return null
 
   return `# Autonomous work

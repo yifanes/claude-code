@@ -15,11 +15,10 @@ import { TaskStopTool } from '@claude-code-best/builtin-tools/tools/TaskStopTool
 const REPLTool =
   require('@claude-code-best/builtin-tools/tools/REPLTool/REPLTool.js')
     .REPLTool as typeof import('@claude-code-best/builtin-tools/tools/REPLTool/REPLTool.js').REPLTool
-const SleepTool =
-  feature('PROACTIVE') || feature('KAIROS')
-    ? require('@claude-code-best/builtin-tools/tools/SleepTool/SleepTool.js')
-        .SleepTool
-    : null
+const SleepTool = feature('PROACTIVE')
+  ? require('@claude-code-best/builtin-tools/tools/SleepTool/SleepTool.js')
+      .SleepTool
+  : null
 const cronTools = [
   require('@claude-code-best/builtin-tools/tools/ScheduleCronTool/CronCreateTool.js')
     .CronCreateTool,

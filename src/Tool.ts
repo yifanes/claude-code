@@ -170,8 +170,7 @@ export type ToolUseContext = {
      * @internal TEST-ONLY ESCAPE HATCH. MUST remain undefined in production.
      *
      * Allows non-bundled unit-test harnesses to exercise the background
-     * forked slash command path that production assistant mode gates behind
-     * `feature('KAIROS')`. Still requires `AppState.kairosEnabled`. This
+     * forked slash command path. This
      * field is constructed in-process by trusted application code only;
      * no external surface (MCP, plugin, slash command, network) writes to
      * `ToolUseContext.options`. Setting this true outside a test bypasses
@@ -576,7 +575,6 @@ export type Tool<
       tools: Tools
       verbose: boolean
       isTranscriptMode?: boolean
-      isBriefOnly?: boolean
       /** Original tool_use input, when available. Useful for compact result
        * summaries that reference what was requested (e.g. "Sent to #foo"). */
       input?: unknown

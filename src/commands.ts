@@ -49,10 +49,9 @@ import webTools from './commands/web-tools/index.js'
 import { feature } from 'bun:bundle'
 // Dead code elimination: conditional imports
 /* eslint-disable @typescript-eslint/no-require-imports */
-const proactive =
-  feature('PROACTIVE') || feature('KAIROS')
-    ? require('./commands/proactive.js').default
-    : null
+const proactive = feature('PROACTIVE')
+  ? require('./commands/proactive.js').default
+  : null
 const monitorCmd = feature('MONITOR_TOOL')
   ? require('./commands/monitor.js').default
   : null
@@ -66,9 +65,6 @@ const clearSkillIndexCache = feature('EXPERIMENTAL_SKILL_SEARCH')
   ? (
       require('./services/skillSearch/localSearch.js') as typeof import('./services/skillSearch/localSearch.js')
     ).clearSkillIndexCache
-  : null
-const subscribePr = feature('KAIROS_GITHUB_WEBHOOKS')
-  ? require('./commands/subscribe-pr.js').default
   : null
 const torch = feature('TORCH') ? require('./commands/torch.js').default : null
 const daemonCmd = feature('BG_SESSIONS')
@@ -289,7 +285,6 @@ const COMMANDS = memoize((): Command[] => [
   commit,
   commitPushPr,
   version,
-  ...(subscribePr ? [subscribePr] : []),
   initVerifiers,
   env,
   debugToolCall,

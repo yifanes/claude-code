@@ -329,13 +329,6 @@ function PromptInput({
     ? getGlobalConfig()
     : { companion: undefined, companionMuted: undefined };
   const companionFooterVisible = !!_companion && !companionMuted;
-  // Brief mode: BriefSpinner/BriefIdleStatus own the 2-row footprint above
-  // the input. Dropping marginTop here lets the spinner sit flush against
-  // the input bar. viewingAgentTaskId mirrors the gate on both (Spinner.tsx,
-  // REPL.tsx) — teammate view falls back to SpinnerWithVerbInner which has
-  // its own marginTop, so the gap stays even without ours.
-  const isBriefOnlyState = useAppState(s => s.isBriefOnly);
-  const briefOwnsGap = feature('KAIROS') || feature('KAIROS_BRIEF') ? isBriefOnlyState && !viewingAgentTaskId : false;
   const mainLoopModel_ = useAppState(s => s.mainLoopModel);
   const mainLoopModelForSession = useAppState(s => s.mainLoopModelForSession);
   const thinkingEnabled = useAppState(s => s.thinkingEnabled);
@@ -1982,9 +1975,7 @@ function PromptInput({
   const showFastIconHint = useShowFastIconHint(showFastIcon ?? false);
 
   // Show effort notification on startup and when effort changes.
-  // Suppressed in brief/assistant mode — the value reflects the local
-  // client's effort, not the connected agent's.
-  const effortNotificationText = briefOwnsGap ? undefined : getEffortNotificationText(effortValue, mainLoopModel);
+  const effortNotificationText = getEffortNotificationText(effortValue, mainLoopModel);
   useEffect(() => {
     if (!effortNotificationText) {
       removeNotification('effort-level');
@@ -2336,7 +2327,7 @@ function PromptInput({
   );
 
   return (
-    <Box flexDirection="column" marginTop={briefOwnsGap ? 0 : 1}>
+    <Box flexDirection="column" marginTop={1}>
       {!isFullscreenEnvEnabled() && <PromptInputQueuedCommands />}
       {hasSuppressedDialogs && (
         <Box marginTop={1} marginLeft={2}>
@@ -2434,10 +2425,7 @@ function PromptInput({
         // doesn't shift when a notification appears/disappears. Yoga
         // anchors absolute children at the parent's content-box origin;
         // marginTop=-1 pulls it into the marginTop=1 gap row above the
-        // prompt border. In brief mode there is no such gap (briefOwnsGap
-        // strips our marginTop) and BriefSpinner sits flush against the
-        // border — marginTop=-2 skips over the spinner content into
-        // BriefSpinner's own marginTop=1 blank row. height=1 +
+        // prompt border. height=1 +
         // overflow=hidden clips multi-line notifications to a single row.
         // flex-end anchors the bottom line so the visible row is always
         // the most recent. Suppressed while the slash overlay or
@@ -2448,7 +2436,7 @@ function PromptInput({
         // toggle (PR#22413).
         <Box
           position="absolute"
-          marginTop={briefOwnsGap ? -2 : -1}
+          marginTop={-1}
           height={suggestions.length === 0 ? 1 : 0}
           width="100%"
           paddingLeft={2}

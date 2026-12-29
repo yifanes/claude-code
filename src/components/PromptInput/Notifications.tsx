@@ -195,9 +195,6 @@ function NotificationContent({
     return () => clearInterval(interval);
   }, []);
 
-  const isBriefOnlyState = useAppState(s => s.isBriefOnly);
-  const isBriefOnly = feature('KAIROS') || feature('KAIROS_BRIEF') ? isBriefOnlyState : false;
-
   return (
     <>
       <IdeStatusIndicator ideSelection={ideSelection} mcpClients={mcpClients} />
@@ -251,7 +248,7 @@ function NotificationContent({
           </Text>
         </Box>
       )}
-      {!isBriefOnly && <TokenWarning tokenUsage={tokenUsage} model={mainLoopModel} />}
+      <TokenWarning tokenUsage={tokenUsage} model={mainLoopModel} />
       <MemoryUsageIndicator />
       <SandboxPromptFooterHint />
     </>

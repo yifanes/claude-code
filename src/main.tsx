@@ -234,12 +234,10 @@ import { type ProcessedResume, processResumedConversation } from 'src/utils/sess
 import { parseSettingSourcesFlag } from 'src/utils/settings/constants.js';
 import { plural } from 'src/utils/stringUtils.js';
 import {
-  type ChannelEntry,
   getInitialMainLoopModel,
   getIsNonInteractiveSession,
   getSdkBetas,
   getSessionId,
-  setAllowedChannels,
   setAllowedSettingSources,
   setChromeFlagOverride,
   setClientType,
@@ -621,13 +619,6 @@ export async function main() {
       process.exit(urlSchemeResult ?? 1);
     }
   }
-
-  // `claude assistant [sessionId]` — stash and strip so the main
-  // command handles it, giving the full interactive TUI. Position-0 only
-  // (matching the ssh pattern below) — indexOf would false-positive on
-  // `claude -p "explain assistant"`. Root-flag-before-subcommand
-  // (e.g. `--debug assistant`) falls through to the stub, which
-  // prints usage.
 
   // Check for -p/--print and --init-only flags early to set isInteractiveSession before init()
   // This is needed because telemetry initialization calls auth functions that need this flag
@@ -1550,97 +1541,6 @@ async function run(): Promise<CommanderCommand> {
       // Store additional directories for CLAUDE.md loading (controlled by env var)
       setAdditionalDirectoriesForClaudeMd(addDir);
 
-      // Channel server allowlist from --channels flag — servers whose
-      // inbound push notifications should register this session. The option
-      // is added inside a feature() block so TS doesn't know about it
-      // on the options type — same pattern as --assistant at main.tsx:1824.
-      // devChannels is deferred: showSetupScreens shows a confirmation dialog
-      // and only appends to allowedChannels on accept.
-      let devChannels: ChannelEntry[] | undefined;
-      // Parse plugin:name@marketplace / server:Y tags into typed entries.
-      // Tag decides trust model downstream: plugin-kind hits marketplace
-      // verification + GrowthBook allowlist, server-kind always fails
-      // allowlist (schema is plugin-only) unless dev flag is set.
-      // Untagged or marketplace-less plugin entries are hard errors —
-      // silently not-matching in the gate would look like channels are
-      // "on" but nothing ever fires.
-      const parseChannelEntries = (raw: string[], flag: string): ChannelEntry[] => {
-        const entries: ChannelEntry[] = [];
-        const bad: string[] = [];
-        for (const c of raw) {
-          if (c.startsWith('plugin:')) {
-            const rest = c.slice(7);
-            const at = rest.indexOf('@');
-            if (at <= 0 || at === rest.length - 1) {
-              bad.push(c);
-            } else {
-              entries.push({
-                kind: 'plugin',
-                name: rest.slice(0, at),
-                marketplace: rest.slice(at + 1),
-              });
-            }
-          } else if (c.startsWith('server:') && c.length > 7) {
-            entries.push({ kind: 'server', name: c.slice(7) });
-          } else {
-            bad.push(c);
-          }
-        }
-        if (bad.length > 0) {
-          process.stderr.write(
-            chalk.red(
-              `${flag} entries must be tagged: ${bad.join(', ')}\n` +
-                `  plugin:<name>@<marketplace>  — plugin-provided channel (allowlist enforced)\n` +
-                `  server:<name>                — manually configured MCP server\n`,
-            ),
-          );
-          process.exit(1);
-        }
-        return entries;
-      };
-
-      const channelOpts = options as {
-        channels?: string[];
-        dangerouslyLoadDevelopmentChannels?: string[];
-      };
-      const rawChannels = channelOpts.channels;
-      const rawDev = channelOpts.dangerouslyLoadDevelopmentChannels;
-      // Always parse + set. ChannelsNotice reads getAllowedChannels() and
-      // renders the appropriate branch (disabled/noAuth/policyBlocked/
-      // listening) in the startup screen. gateChannelServer() enforces.
-      // --channels works in both interactive and print/SDK modes; dev-channels
-      // stays interactive-only (requires a confirmation dialog).
-      let channelEntries: ChannelEntry[] = [];
-      if (rawChannels && rawChannels.length > 0) {
-        channelEntries = parseChannelEntries(rawChannels, '--channels');
-        setAllowedChannels(channelEntries);
-      }
-      if (!isNonInteractiveSession) {
-        if (rawDev && rawDev.length > 0) {
-          devChannels = parseChannelEntries(rawDev, '--dangerously-load-development-channels');
-        }
-      }
-      // Flag-usage telemetry. Plugin identifiers are logged (same tier as
-      // tengu_plugin_installed — public-registry-style names); server-kind
-      // names are not (MCP-server-name tier, opt-in-only elsewhere).
-      // Per-server gate outcomes land in tengu_mcp_channel_gate once
-      // servers connect. Dev entries go through a confirmation dialog after
-      // this — dev_plugins captures what was typed, not what was accepted.
-      if (channelEntries.length > 0 || (devChannels?.length ?? 0) > 0) {
-        const joinPluginIds = (entries: ChannelEntry[]) => {
-          const ids = entries.flatMap(e => (e.kind === 'plugin' ? [`${e.name}@${e.marketplace}`] : []));
-          return ids.length > 0
-            ? (ids.sort().join(',') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
-            : undefined;
-        };
-        logEvent('tengu_mcp_channel_flags', {
-          channels_count: channelEntries.length,
-          dev_count: devChannels?.length ?? 0,
-          plugins: joinPluginIds(channelEntries),
-          dev_plugins: joinPluginIds(devChannels ?? []),
-        });
-      }
-
       // SDK opt-in for SendUserMessage via --tools. All sessions require
       // explicit opt-in; listing it in --tools signals intent. Runs BEFORE
       // initializeToolPermissionContext so getToolsForDefaultPreset() sees
@@ -2122,7 +2022,7 @@ async function run(): Promise<CommanderCommand> {
       // the generic proactive prompt would tell it to call a tool it can't
       // access and conflict with delegation instructions.
       if (
-        (feature('PROACTIVE') || feature('KAIROS')) &&
+        feature('PROACTIVE') &&
         ((options as { proactive?: boolean }).proactive || isEnvTruthy(process.env.CLAUDE_CODE_PROACTIVE)) &&
         !coordinatorModeModule?.isCoordinatorMode()
       ) {
@@ -2166,7 +2066,6 @@ async function run(): Promise<CommanderCommand> {
           allowDangerouslySkipPermissions,
           commands,
           enableClaudeInChrome,
-          devChannels,
         );
         logForDebugging(`[STARTUP] showSetupScreens() completed in ${Date.now() - setupScreensStart}ms`);
 
@@ -2820,7 +2719,6 @@ async function run(): Promise<CommanderCommand> {
         verbose: verbose ?? getGlobalConfig().verbose ?? false,
         mainLoopModel: initialMainLoopModel,
         mainLoopModelForSession: null,
-        isBriefOnly: false,
         expandedView: getGlobalConfig().showSpinnerTree
           ? 'teammates'
           : getGlobalConfig().showExpandedTodos
@@ -3359,7 +3257,7 @@ async function run(): Promise<CommanderCommand> {
     program.addOption(new Option('--enable-auto-mode', 'Opt in to auto mode').hideHelp());
   }
 
-  if (feature('PROACTIVE') || feature('KAIROS')) {
+  if (feature('PROACTIVE')) {
     program.addOption(new Option('--proactive', 'Start in proactive autonomous mode'));
   }
 
@@ -3371,21 +3269,6 @@ async function run(): Promise<CommanderCommand> {
       ),
     );
   }
-
-  if (feature('KAIROS') || feature('KAIROS_BRIEF')) {
-  }
-  program.addOption(
-    new Option(
-      '--channels <servers...>',
-      'MCP servers whose channel notifications (inbound push) should register this session. Space-separated server names.',
-    ).hideHelp(),
-  );
-  program.addOption(
-    new Option(
-      '--dangerously-load-development-channels <servers...>',
-      'Load channel servers not on the approved allowlist. For local channel development only. Shows a confirmation dialog at startup.',
-    ).hideHelp(),
-  );
 
   // Teammate identity options (set by leader when spawning tmux teammates)
   // These replace the CLAUDE_CODE_* environment variables
@@ -3837,26 +3720,6 @@ async function run(): Promise<CommanderCommand> {
       });
   }
 
-  if (feature('KAIROS')) {
-    program
-      .command('assistant [sessionId]')
-      .description(
-        'Attach the REPL as a client to a running bridge session. Discovers sessions via API if no sessionId given.',
-      )
-      .action(() => {
-        // Argv rewriting above should have consumed `assistant [id]`
-        // before commander runs. Reaching here means a root flag came first
-        // (e.g. `--debug assistant`) and the position-0 predicate
-        // didn't match. Print usage like the ssh stub does.
-        process.stderr.write(
-          'Usage: claude assistant [sessionId]\n\n' +
-            'Attach the REPL as a viewer client to a running bridge session.\n' +
-            'Omit sessionId to discover and pick from available sessions.\n',
-        );
-        process.exit(1);
-      });
-  }
-
   // Doctor command - check installation health
   program
     .command('doctor')
@@ -4173,7 +4036,7 @@ async function logTenguInit({
 
 function maybeActivateProactive(options: unknown): void {
   if (
-    (feature('PROACTIVE') || feature('KAIROS')) &&
+    feature('PROACTIVE') &&
     ((options as { proactive?: boolean }).proactive || isEnvTruthy(process.env.CLAUDE_CODE_PROACTIVE))
   ) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports

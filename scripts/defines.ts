@@ -49,11 +49,9 @@ export const DEFAULT_BUILD_FEATURES = [
   'LODESTONE', // 上下文锚点，优化长对话的相关性检索
   'EXTRACT_MEMORIES', // 每次 turn 结束 fork 完整消息历史
   'VERIFICATION_AGENT', // 任务完成后 fork 完整消息
-  'KAIROS_BRIEF', // Kairos 定时摘要（定时汇报当前状态）
+  'PROACTIVE', // 自主模式（/proactive、Sleep 工具、定时 tick）；此前由 KAIROS 隐含启用
   'AWAY_SUMMARY', // 离线摘要（用户离开后生成总结）
-  'ULTRAPLAN', // 超级规划模式，深度分析后生成实施计划
   'MONITOR_TOOL', // Monitor 工具，流式监控后台进程输出
-  'KAIROS', // Kairos 定时任务系统核心
   'COORDINATOR_MODE', // 多 worker 编排模式
   'BG_SESSIONS', // 后台会话管理（ps/logs/attach/kill）
   'TEMPLATES', // 模板任务（new/list/reply 子命令）
@@ -68,8 +66,6 @@ export const DEFAULT_BUILD_FEATURES = [
   'POOR', // 穷鬼模式，跳过 extract_memories/prompt_suggestion 减少消耗
   // Reactive compact on context overflow
   'REACTIVE_COMPACT',
-  // Autofix PR
-  'AUTOFIX_PR',
   // Persistent thread goal command
   'GOAL',
 ] as const

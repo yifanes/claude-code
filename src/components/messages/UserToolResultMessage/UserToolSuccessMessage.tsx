@@ -3,7 +3,6 @@ import figures from 'figures';
 import * as React from 'react';
 import { SentryErrorBoundary } from 'src/components/SentryErrorBoundary.js';
 import { Box, Text, useTheme } from '@anthropic/ink';
-import { useAppState } from '../../../state/AppState.js';
 import { filterToolProgressMessages, type Tool, type Tools } from '../../../Tool.js';
 import type { NormalizedUserMessage, ProgressMessage } from '../../../types/message.js';
 import {
@@ -43,10 +42,6 @@ export function UserToolSuccessMessage({
   shouldCollapseDiffs,
 }: Props): React.ReactNode {
   const [theme] = useTheme();
-  // Always call hook unconditionally; feature gate applied to the value.
-  const isBriefOnlyState = useAppState(s => s.isBriefOnly);
-  const isBriefOnly = feature('KAIROS') || feature('KAIROS_BRIEF') ? isBriefOnlyState : false;
-
   // Capture classifier approval once on mount, then delete from Map to prevent linear growth.
   // useState lazy initializer ensures the value persists across re-renders.
   const [classifierRule] = React.useState(() => getClassifierApproval(toolUseID));
@@ -86,7 +81,6 @@ export function UserToolSuccessMessage({
       tools,
       verbose,
       isTranscriptMode,
-      isBriefOnly,
       input: lookups.toolUseByToolUseID.get(toolUseID)?.input,
     }) ?? null;
 
