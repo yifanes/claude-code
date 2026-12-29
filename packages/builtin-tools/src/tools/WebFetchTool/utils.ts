@@ -213,6 +213,98 @@ function isBlockedHostname(hostname: string): boolean {
 
 type PinnedAddress = { address: string; family: AddressFamily }
 
+// ── fake-ip proxy support ─────────────────────────────────────────────────────
+//
+// TUN-mode proxies (Clash / mihomo / sing-box) in "fake-ip" DNS mode answer every
+// lookup with a placeholder from 198.18.0.0/15 (2001:2::/48 for IPv6) and map the
+// placeholder back to the hostname when the connection is made. The system resolver
+// therefore says nothing about the real target, and because those ranges are
+// RFC-reserved every public host would look "private". When that is detected we
+// validate the hostname through DNS-over-HTTPS instead — queried by IP literal, so
+// the proxy's DNS is bypassed entirely — and still connect via the placeholder; the
+// proxy performs the real resolution and connection.
+
+/** Placeholder ranges handed out by fake-ip proxies. */
+export function isFakeIpAddress(rawIp: string): boolean {
+  const ip = rawIp
+    .trim()
+    .replace(/^\[|\]$/g, '')
+    .split('%')[0]!
+    .toLowerCase()
+  const family = isIP(ip)
+  if (family === 4) {
+    const [a, b] = ip.split('.').map(Number)
+    return a === 198 && (b === 18 || b === 19) // 198.18.0.0/15
+  }
+  if (family === 6) {
+    const g = expandIpv6Groups(ip)
+    if (!g) return false
+    // 2001:2::/48 (RFC 5180 benchmarking; mihomo's default fake-ip-range6)
+    return g[0] === 0x2001 && g[1] === 0x0002 && g[2] === 0
+  }
+  return false
+}
+
+// DNS-over-HTTPS JSON endpoints (RFC 8484 "dns-json" shape), queried by IP literal
+// so they work regardless of how the system resolver is configured. Ordered for
+// reachability from mainland China; the first one that answers wins.
+const DOH_JSON_ENDPOINTS = [
+  { url: 'https://223.5.5.5/resolve', label: 'AliDNS' },
+  { url: 'https://1.12.12.12/dns-query', label: 'DNSPod' },
+  { url: 'https://1.1.1.1/dns-query', label: 'Cloudflare' },
+] as const
+
+type DohResponse = {
+  Status?: number
+  Answer?: Array<{ type?: number; data?: string }>
+}
+
+async function dohQuery(
+  endpoint: string,
+  hostname: string,
+  type: 'A' | 'AAAA',
+): Promise<string[]> {
+  const { data } = await axios.get<DohResponse>(endpoint, {
+    params: { name: hostname, type },
+    headers: { accept: 'application/dns-json' },
+    timeout: 5000,
+    responseType: 'json',
+  })
+  if (data.Status !== 0 || !Array.isArray(data.Answer)) return []
+  const wanted = type === 'A' ? 1 : 28
+  return data.Answer.filter(a => a.type === wanted && a.data).map(a => a.data!)
+}
+
+/**
+ * Resolve `hostname` through DoH. Returns `null` when every endpoint failed
+ * (network error / timeout), otherwise the real A/AAAA addresses (possibly empty).
+ */
+async function resolveViaDoh(hostname: string): Promise<string[] | null> {
+  let lastError: unknown
+  for (const endpoint of DOH_JSON_ENDPOINTS) {
+    try {
+      const [v4, v6] = await Promise.all([
+        dohQuery(endpoint.url, hostname, 'A'),
+        dohQuery(endpoint.url, hostname, 'AAAA'),
+      ])
+      const addresses = [...v4, ...v6]
+      if (addresses.length > 0) return addresses
+    } catch (error) {
+      lastError = error
+    }
+  }
+  return lastError === undefined ? [] : null
+}
+
+function toPinned(
+  records: Array<{ address: string; family: number }>,
+): PinnedAddress[] {
+  return records.map(record => ({
+    address: record.address,
+    family: record.family === 6 ? 6 : 4,
+  }))
+}
+
 async function assertSafePublicUrl(url: string): Promise<PinnedAddress[]> {
   let parsed: URL
   try {
@@ -240,6 +332,38 @@ async function assertSafePublicUrl(url: string): Promise<PinnedAddress[]> {
   if (records.length === 0) {
     throw new Error(`DNS resolution returned no addresses for "${hostname}"`)
   }
+
+  // Fake-ip proxy: validate the real target over DoH, then connect to the
+  // placeholder so the proxy can map it back to the hostname.
+  if (records.every(record => isFakeIpAddress(record.address))) {
+    const realAddresses = await resolveViaDoh(hostname).catch(
+      (error: unknown) => {
+        // Fail open on resolver failure: the per-domain approval prompt remains the
+        // primary boundary, and this is no weaker than not resolving at all.
+        logError(
+          new Error(
+            `WebFetch: fake-ip proxy detected for "${hostname}" but every DoH resolver failed; allowing request (${error instanceof Error ? error.message : String(error)})`,
+          ),
+        )
+        return null
+      },
+    )
+    if (realAddresses === null) {
+      return toPinned(records)
+    }
+    if (realAddresses.length === 0) {
+      throw new Error(`DNS resolution returned no addresses for "${hostname}"`)
+    }
+    for (const address of realAddresses) {
+      if (isPrivateOrReservedIp(address)) {
+        throw new Error(
+          `SSRF blocked: "${hostname}" resolved to private or internal IP ${address}`,
+        )
+      }
+    }
+    return toPinned(records)
+  }
+
   const pinned: PinnedAddress[] = []
   for (const record of records) {
     if (isPrivateOrReservedIp(record.address)) {
