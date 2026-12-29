@@ -84,10 +84,9 @@ const ultraplan = feature('ULTRAPLAN')
   ? require('./commands/ultraplan.js').default
   : null
 const torch = feature('TORCH') ? require('./commands/torch.js').default : null
-const daemonCmd =
-  feature('DAEMON') || feature('BG_SESSIONS')
-    ? require('./commands/daemon/index.js').default
-    : null
+const daemonCmd = feature('BG_SESSIONS')
+  ? require('./commands/daemon/index.js').default
+  : null
 const jobCmd = feature('TEMPLATES')
   ? require('./commands/job/index.js').default
   : null

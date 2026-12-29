@@ -103,29 +103,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  // Fast-path for `--daemon-worker=<kind>` (internal — supervisor spawns this).
-  // Must come before the daemon subcommand check: spawned per-worker, so
-  // perf-sensitive. No enableConfigs(), no analytics sinks at this layer —
-  // workers are lean. If a worker kind needs configs/auth (assistant will),
-  // it calls them inside its run() fn.
-  if (args[0] === '--daemon-worker' || args[0]?.startsWith('--daemon-worker=')) {
-    if (!feature('DAEMON')) {
-      console.error(
-        'Error: --daemon-worker requires DAEMON feature to be enabled. Set FEATURE_DAEMON=1 or add DAEMON to DEFAULT_BUILD_FEATURES.',
-      );
-      process.exitCode = 1;
-      return;
-    }
-    const kind = args[0] === '--daemon-worker' ? args[1] : args[0].split('=')[1];
-    const { runDaemonWorker } = await import('../daemon/workerRegistry.js');
-    await runDaemonWorker(kind);
-    return;
-  }
-
-  // Fast-path for `claude daemon [subcommand]`: unified daemon + session management.
-  // Handles both supervisor (start/stop) and background session (bg/attach/logs/kill)
-  // subcommands under one namespace.
-  if ((feature('DAEMON') || feature('BG_SESSIONS')) && args[0] === 'daemon') {
+  // Fast-path for `claude daemon [subcommand]`: background session management.
+  if (feature('BG_SESSIONS') && args[0] === 'daemon') {
     profileCheckpoint('cli_daemon_path');
     const { enableConfigs } = await import('../utils/config.js');
     enableConfigs();

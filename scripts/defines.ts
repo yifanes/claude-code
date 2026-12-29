@@ -52,7 +52,6 @@ export const DEFAULT_BUILD_FEATURES = [
   'KAIROS_BRIEF', // Kairos 定时摘要（定时汇报当前状态）
   'AWAY_SUMMARY', // 离线摘要（用户离开后生成总结）
   'ULTRAPLAN', // 超级规划模式，深度分析后生成实施计划
-  'DAEMON', // 守护进程模式，长驻 supervisor 管理后台 worker
   'MONITOR_TOOL', // Monitor 工具，流式监控后台进程输出
   'KAIROS', // Kairos 定时任务系统核心
   'COORDINATOR_MODE', // 多 worker 编排模式

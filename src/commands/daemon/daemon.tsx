@@ -3,7 +3,7 @@ import type { LocalJSXCommandOnDone, LocalJSXCommandContext } from '../../types/
 /**
  * /daemon slash command — manages daemon and background sessions from the REPL.
  *
- * Subcommands: status | start | stop | bg | attach | logs | kill
+ * Subcommands: status | bg | attach | logs | kill
  * Default (no args): status
  */
 export async function call(
