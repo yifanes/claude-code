@@ -12,6 +12,7 @@ coverage
 # Bun lockfile must be committed for reproducible installs (CI uses --frozen-lockfile)
 !bun.lock
 src/utils/vendor/
+.rg-download/
 
 # AI tool runtime directories
 .agents/

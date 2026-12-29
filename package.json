@@ -54,6 +54,7 @@
     "prepare": "husky",
     "test": "bun test --isolate",
     "check:bundle": "bun run scripts/check-bundle-integrity.ts",
+    "vendor:rg": "bun run scripts/fetch-ripgrep.ts",
     "check:unused": "knip-bun",
     "docs:dev": "npx mintlify dev",
     "typecheck": "tsc --noEmit",
