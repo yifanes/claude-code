@@ -1,6 +1,6 @@
 // biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
 import { feature } from 'bun:bundle';
-import { type KeyboardEvent, Box, Text, useTheme, useThemeSetting, useTerminalFocus } from '@anthropic/ink';
+import { type KeyboardEvent, Box, Text, useTheme, useThemeSetting, useTerminalFocus, instances } from '@anthropic/ink';
 import * as React from 'react';
 import { useState, useCallback } from 'react';
 import { useKeybinding, useKeybindings } from '../../keybindings/useKeybinding.js';
@@ -130,6 +130,15 @@ export function Config({
 }: Props): React.ReactNode {
   const { headerFocused, focusHeader } = useTabHeaderFocus();
   const insideModal = useIsInsideModal();
+  // Main-screen overlays are painted with cursor moves RELATIVE to the last
+  // frame, so anything that perturbed the physical screen since (a stray fd
+  // write, an emulator glitch) is never repaired by the incremental diff —
+  // it shows up as stray glyphs inside otherwise correct rows. A full
+  // erase + repaint on open guarantees the panel starts from a clean slate.
+  React.useEffect(() => {
+    if (insideModal) return;
+    instances.get(process.stdout)?.forceRedraw();
+  }, [insideModal]);
   const [, setTheme] = useTheme();
   const themeSetting = useThemeSetting();
   const [globalConfig, setGlobalConfig] = useState(getGlobalConfig());
