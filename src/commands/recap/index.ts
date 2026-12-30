@@ -24,6 +24,7 @@ import type {
   LocalCommandCall,
   LocalCommandResult,
 } from '../../types/command.js'
+import { getInitialSettings } from '../../utils/settings/settings.js'
 
 // ── Call implementation ───────────────────────────────────────────────────────
 
@@ -69,13 +70,15 @@ const recap = {
   /**
    * Enabled when:
    *  1. The AWAY_SUMMARY feature flag is on (build/env), AND
-   *  2. The 'tengu_sedge_lantern' GrowthBook flag is true (default: true)
+   *  2. The 'tengu_sedge_lantern' GrowthBook flag is true (default: true), AND
+   *  3. Settings `awaySummaryEnabled` is not false (the /config "Recaps" toggle)
    *
    * This matches the isEnabled() predicate used in the official binary and
    * keeps this command in sync with the automatic away-summary card in REPL.
    */
   isEnabled: (): boolean => {
     if (!feature('AWAY_SUMMARY')) return false
+    if (getInitialSettings()?.awaySummaryEnabled === false) return false
     return getFeatureValue_CACHED_MAY_BE_STALE('tengu_sedge_lantern', true)
   },
   supportsNonInteractive: false,

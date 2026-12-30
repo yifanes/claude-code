@@ -416,6 +416,27 @@ export function Config({
           },
         ]
       : []),
+    // Session recaps: auto recap after 3min blur + manual /recap (/config toggle)
+    ...(feature('AWAY_SUMMARY')
+      ? [
+          {
+            id: 'awaySummaryEnabled',
+            label: 'Recaps',
+            value: settingsData?.awaySummaryEnabled !== false,
+            type: 'boolean' as const,
+            onChange(awaySummaryEnabled: boolean) {
+              // Absent = enabled; only persist the opt-out (matches promptSuggestionEnabled)
+              updateSettingsForSource('userSettings', {
+                awaySummaryEnabled: awaySummaryEnabled ? undefined : false,
+              });
+              setSettingsData(prev => ({ ...prev, awaySummaryEnabled }));
+              logEvent('tengu_away_summary_setting_changed', {
+                enabled: awaySummaryEnabled,
+              });
+            },
+          },
+        ]
+      : []),
     ...(feature('POOR')
       ? [
           {
@@ -1164,6 +1185,7 @@ export function Config({
       alwaysThinkingEnabled: iu?.alwaysThinkingEnabled,
       fastMode: iu?.fastMode,
       promptSuggestionEnabled: iu?.promptSuggestionEnabled,
+      awaySummaryEnabled: iu?.awaySummaryEnabled,
       autoUpdatesChannel: iu?.autoUpdatesChannel,
       minimumVersion: iu?.minimumVersion,
       language: iu?.language,

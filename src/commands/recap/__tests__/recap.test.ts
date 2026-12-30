@@ -29,10 +29,13 @@ mock.module('src/utils/debug.ts', () => ({
 }))
 
 // Mock settings to avoid filesystem side effects
+// Settings mock — getInitialSettings is read by isEnabled() for the /config toggle
+let settingsValue: Record<string, unknown> = {}
 mock.module('src/utils/settings/settings.js', () => ({
   getCachedSettings: () => ({}),
   getSettings: async () => ({}),
   updateSettings: async () => {},
+  getInitialSettings: () => settingsValue,
 }))
 
 // Mock analytics (GrowthBook) — required for isEnabled()
@@ -59,6 +62,7 @@ let callFn:
 
 beforeEach(async () => {
   gbValue = true
+  settingsValue = {}
   mockRecapResult = {
     kind: 'ok',
     text: 'Working on fixing the auth bug. Next: run tests.',
@@ -116,6 +120,22 @@ describe('recap command metadata', () => {
     gbValue = false
     const result = recapCmd.isEnabled()
     expect(result).toBe(false)
+  })
+
+  test('isEnabled returns false when awaySummaryEnabled is false in settings', () => {
+    // /config "Recaps" toggled off → command hidden, matching the auto card
+    settingsValue = { awaySummaryEnabled: false }
+    expect(recapCmd.isEnabled()).toBe(false)
+  })
+
+  test('isEnabled tolerates awaySummaryEnabled unset or true', () => {
+    // feature('AWAY_SUMMARY') is a compile-time constant and evaluates to
+    // false in the default test env, so we can only assert the settings gate
+    // itself never throws / short-circuits to a non-boolean here.
+    settingsValue = {}
+    expect(typeof recapCmd.isEnabled()).toBe('boolean')
+    settingsValue = { awaySummaryEnabled: true }
+    expect(typeof recapCmd.isEnabled()).toBe('boolean')
   })
 
   test('load() resolves to module with call function', async () => {

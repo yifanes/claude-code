@@ -6,6 +6,7 @@ import { generateAwaySummary } from '../services/awaySummary.js'
 import type { Message } from '../types/message.js'
 import { logForDebugging } from '../utils/debug.js'
 import { createAwaySummaryMessage } from '../utils/messages.js'
+import { getInitialSettings } from '../utils/settings/settings.js'
 
 // Official 2.1.358 measured: fallback recap fires after ~3min of terminal blur
 // (its primary path is a model-authored StructuredOutput recap shown on return
@@ -52,9 +53,14 @@ export function useAwaySummary(
     'tengu_sedge_lantern',
     false,
   )
+  // /config "Recaps" toggle; absent = enabled. updateSettingsForSource resets
+  // the settings cache on write, so flipping the toggle takes effect on the
+  // next REPL render (config panel closes) without a restart.
+  const settingsEnabled = getInitialSettings()?.awaySummaryEnabled !== false
   useEffect(() => {
     if (!feature('AWAY_SUMMARY')) return
     if (!gbEnabled) return
+    if (!settingsEnabled) return
 
     function clearTimer(): void {
       if (timerRef.current !== null) {
@@ -124,7 +130,7 @@ export function useAwaySummary(
       abortInFlight()
       generateRef.current = null
     }
-  }, [gbEnabled, setMessages])
+  }, [gbEnabled, settingsEnabled, setMessages])
 
   // Timer fired mid-turn → fire when turn ends (if still away)
   useEffect(() => {
@@ -142,6 +148,7 @@ export function useAwaySummary(
     if (getTerminalFocusState() !== 'unknown') return
     if (!feature('AWAY_SUMMARY')) return
     if (!gbEnabled) return
+    if (!settingsEnabled) return
 
     if (isLoading) {
       // User is actively using — cancel idle timer
@@ -166,5 +173,5 @@ export function useAwaySummary(
         void generateRef.current?.()
       }, BLUR_DELAY_MS)
     }
-  }, [isLoading, gbEnabled])
+  }, [isLoading, gbEnabled, settingsEnabled])
 }

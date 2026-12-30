@@ -785,6 +785,12 @@ export const SettingsSchema = lazySchema(() =>
           'When false, prompt suggestions are disabled. When absent or true, ' +
             'prompt suggestions are enabled.',
         ),
+      awaySummaryEnabled: z
+        .boolean()
+        .optional()
+        .describe(
+          'When false, session recaps are disabled: no automatic recap after the terminal is blurred, and /recap is hidden. When absent or true, recaps are enabled.',
+        ),
       poorMode: z
         .boolean()
         .optional()

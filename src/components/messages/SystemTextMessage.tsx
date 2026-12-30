@@ -11,6 +11,7 @@ import { basename } from 'path';
 import { MessageResponse } from '../MessageResponse.js';
 
 import { openPath } from '../../utils/browser.js';
+import { getResolvedLanguage } from '../../utils/language.js';
 /* eslint-disable @typescript-eslint/no-require-imports */
 const teamMemSaved = feature('TEAMMEM') ? (require('./teamMemSaved.js') as typeof import('./teamMemSaved.js')) : null;
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -53,12 +54,16 @@ export function SystemTextMessage({ message, addMargin, verbose, isTranscriptMod
   }
 
   if (message.subtype === 'away_summary') {
+    // Mirrors official: hint that the auto recap can be disabled in /config
+    const hint = getResolvedLanguage() === 'zh' ? '（可在 /config 中关闭 recap）' : '(turn off recaps in /config)';
     return (
       <Box flexDirection="row" marginTop={addMargin ? 1 : 0} backgroundColor={bg} width="100%">
         <Box minWidth={2}>
           <Text dimColor>{REFERENCE_MARK}</Text>
         </Box>
-        <Text dimColor>{String(message.content ?? '')}</Text>
+        <Text dimColor>
+          {String(message.content ?? '')} {hint}
+        </Text>
       </Box>
     );
   }
