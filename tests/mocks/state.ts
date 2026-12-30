@@ -13,6 +13,10 @@ export function stateMock() {
   return {
     // Session identity
     getSessionId: () => 'mock-session-id',
+    getLastMainRequestId: () => undefined as string | undefined,
+    getIsInteractive: () => false,
+    isSessionPersistenceDisabled: () => false,
+    getIsScrollDraining: () => false,
     regenerateSessionId: noop,
     getParentSessionId: () => undefined,
     switchSession: noop,

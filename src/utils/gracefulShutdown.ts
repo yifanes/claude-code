@@ -256,16 +256,16 @@ export const setupGracefulShutdown = memoize(() => {
       return
     }
     logForDiagnosticsNoPII('info', 'shutdown_signal', { signal: 'SIGINT' })
-    void gracefulShutdown(0)
+    shutdownFromSignal(0)
   })
   process.on('SIGTERM', () => {
     logForDiagnosticsNoPII('info', 'shutdown_signal', { signal: 'SIGTERM' })
-    void gracefulShutdown(143) // Exit code 143 (128 + 15) for SIGTERM
+    shutdownFromSignal(143) // Exit code 143 (128 + 15) for SIGTERM
   })
   if (process.platform !== 'win32') {
     process.on('SIGHUP', () => {
       logForDiagnosticsNoPII('info', 'shutdown_signal', { signal: 'SIGHUP' })
-      void gracefulShutdown(129) // Exit code 129 (128 + 1) for SIGHUP
+      shutdownFromSignal(129) // Exit code 129 (128 + 1) for SIGHUP
     })
 
     // Detect orphaned process when terminal closes without delivering SIGHUP.
@@ -282,7 +282,7 @@ export const setupGracefulShutdown = memoize(() => {
           logForDiagnosticsNoPII('info', 'shutdown_signal', {
             signal: 'orphan_detected',
           })
-          void gracefulShutdown(129)
+          shutdownFromSignal(129)
         }
       }, 30_000) // Check every 30 seconds
       orphanCheckInterval.unref() // Don't keep process alive just for this check
@@ -340,15 +340,43 @@ export function gracefulShutdownSync(
   process.exitCode = exitCode
 
   pendingShutdown = gracefulShutdown(exitCode, reason, options)
-    .catch(error => {
-      logForDebugging(`Graceful shutdown failed: ${error}`, { level: 'error' })
-      cleanupTerminalModes()
-      printResumeHint()
-      forceExit(exitCode)
-    })
+    .catch(error => emergencyExit(exitCode, error))
     // Prevent unhandled rejection: forceExit re-throws in test mode,
     // which would escape the .catch() handler above as a new rejection.
     .catch(() => {})
+}
+
+/**
+ * Last-resort exit when the shutdown path itself fails: reset the terminal,
+ * show the resume hint, then force exit.
+ */
+function emergencyExit(exitCode: number, error: unknown): void {
+  logForDebugging(`Graceful shutdown failed: ${error}`, { level: 'error' })
+  cleanupTerminalModes()
+  printResumeHint()
+  forceExit(exitCode)
+}
+
+/**
+ * (Re)arm the failsafe that guarantees process exit even if cleanup hangs
+ * (e.g. MCP connections). Runs cleanupTerminalModes first so a hung cleanup
+ * doesn't leave the terminal dirty. Budget = max(5s, hook budget + 3.5s
+ * headroom for cleanup + analytics flush).
+ */
+function armFailsafe(exitCode: number, sessionEndTimeoutMs: number): void {
+  if (failsafeTimer !== undefined) {
+    clearTimeout(failsafeTimer)
+  }
+  failsafeTimer = setTimeout(
+    code => {
+      cleanupTerminalModes()
+      printResumeHint()
+      forceExit(code)
+    },
+    Math.max(5000, sessionEndTimeoutMs + 3500),
+    exitCode,
+  )
+  failsafeTimer.unref()
 }
 
 let shutdownInProgress = false
@@ -356,9 +384,25 @@ let failsafeTimer: ReturnType<typeof setTimeout> | undefined
 let orphanCheckInterval: ReturnType<typeof setInterval> | undefined
 let pendingShutdown: Promise<void> | undefined
 
+// Mirrors SESSION_END_HOOK_TIMEOUT_MS_DEFAULT in utils/hooks.ts. Used when the
+// hooks module cannot be lazily loaded and as the pre-import failsafe budget.
+const SESSION_END_HOOK_TIMEOUT_FALLBACK_MS = 1500
+
 /** Check if graceful shutdown is in progress */
 export function isShuttingDown(): boolean {
   return shutdownInProgress
+}
+
+/**
+ * Signal-driven shutdown. If the graceful path throws before reaching
+ * forceExit (e.g. a lazily imported chunk is missing because the installed
+ * dist was replaced under a running session), fall through to emergencyExit
+ * so a signal always terminates the process.
+ */
+function shutdownFromSignal(exitCode: number): void {
+  gracefulShutdown(exitCode)
+    .catch(error => emergencyExit(exitCode, error))
+    .catch(() => {})
 }
 
 /** Reset shutdown state - only for use in tests */
@@ -396,30 +440,37 @@ export async function gracefulShutdown(
   }
   shutdownInProgress = true
 
-  // Resolve the SessionEnd hook budget before arming the failsafe so the
-  // failsafe can scale with it. Without this, a user-configured 10s hook
-  // budget is silently truncated by the 5s failsafe (gh-32712 follow-up).
-  const { executeSessionEndHooks, getSessionEndHookTimeoutMs } = await import(
-    './hooks.js'
-  )
-  const sessionEndTimeoutMs = getSessionEndHookTimeoutMs()
-
-  // Failsafe: guarantee process exits even if cleanup hangs (e.g., MCP connections).
-  // Runs cleanupTerminalModes first so a hung cleanup doesn't leave the terminal dirty.
-  // Budget = max(5s, hook budget + 3.5s headroom for cleanup + analytics flush).
-  failsafeTimer = setTimeout(
-    code => {
-      cleanupTerminalModes()
-      printResumeHint()
-      forceExit(code)
-    },
-    Math.max(5000, sessionEndTimeoutMs + 3500),
-    exitCode,
-  )
-  failsafeTimer.unref()
-
-  // Set the exit code that will be used when process naturally exits
+  // Arm the failsafe and record the exit code BEFORE any await. Previously
+  // the SessionEnd hooks module was imported first; if that lazy import
+  // rejected (chunk file gone after `npm install -g` replaced dist/ under a
+  // running session) the process never exited: no failsafe, no exitCode,
+  // and the REPL had already hidden its input.
+  armFailsafe(exitCode, SESSION_END_HOOK_TIMEOUT_FALLBACK_MS)
   process.exitCode = exitCode
+
+  // Resolve the SessionEnd hook budget so the failsafe can scale with it.
+  // Without this, a user-configured 10s hook budget is silently truncated by
+  // the 5s failsafe (gh-32712 follow-up).
+  let executeSessionEndHooks:
+    | typeof import('./hooks.js').executeSessionEndHooks
+    | undefined
+  let sessionEndTimeoutMs = SESSION_END_HOOK_TIMEOUT_FALLBACK_MS
+  try {
+    const hooksModule = await import('./hooks.js')
+    // Probe the module before trusting it: a half-usable hooks module is
+    // treated like a missing one (hooks skipped, default budget).
+    const hookTimeoutMs = hooksModule.getSessionEndHookTimeoutMs()
+    executeSessionEndHooks = hooksModule.executeSessionEndHooks
+    sessionEndTimeoutMs = hookTimeoutMs
+    if (sessionEndTimeoutMs !== SESSION_END_HOOK_TIMEOUT_FALLBACK_MS) {
+      armFailsafe(exitCode, sessionEndTimeoutMs)
+    }
+  } catch (error) {
+    // Hooks unavailable — skip them rather than block exit.
+    logForDebugging(`[shutdown] SessionEnd hooks unavailable: ${error}`, {
+      level: 'error',
+    })
+  }
 
   // Exit alt screen and print resume hint FIRST, before any async operations.
   // This ensures the hint is visible even if the process is killed during
@@ -463,11 +514,13 @@ export async function gracefulShutdown(
   // overall execution via a single budget (CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS,
   // default 1.5s). hook.timeout in settings is respected up to this cap.
   try {
-    await executeSessionEndHooks(reason, {
-      ...options,
-      signal: AbortSignal.timeout(sessionEndTimeoutMs),
-      timeoutMs: sessionEndTimeoutMs,
-    })
+    if (executeSessionEndHooks) {
+      await executeSessionEndHooks(reason, {
+        ...options,
+        signal: AbortSignal.timeout(sessionEndTimeoutMs),
+        timeoutMs: sessionEndTimeoutMs,
+      })
+    }
   } catch {
     // Ignore SessionEnd hook exceptions (including AbortError on timeout)
   }

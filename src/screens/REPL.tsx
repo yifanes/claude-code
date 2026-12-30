@@ -227,7 +227,7 @@ import {
 import { FORK_SUBAGENT_TYPE } from '@claude-code-best/builtin-tools/tools/AgentTool/forkSubagent.js';
 import { escapeXml } from '../utils/xml.js';
 import type { ThinkingConfig } from '../utils/thinking.js';
-import { gracefulShutdownSync } from '../utils/gracefulShutdown.js';
+import { gracefulShutdown, gracefulShutdownSync } from '../utils/gracefulShutdown.js';
 import { handlePromptSubmit, type PromptInputHelpers } from '../utils/handlePromptSubmit.js';
 import { useQueueProcessor } from '../hooks/useQueueProcessor.js';
 import { useMailboxBridge } from '../hooks/useMailboxBridge.js';
@@ -4123,14 +4123,22 @@ export function REPL({
       );
       return;
     }
-    const exitMod = await exit.load();
-    const exitFlowResult = await exitMod.call(() => {});
-    setExitFlow(exitFlowResult);
-    // If call() returned without killing the process (bg session detach),
-    // clear isExiting so the UI is usable on reattach. No-op on the normal
-    // path — gracefulShutdown's process.exit() means we never get here.
-    if (exitFlowResult === null) {
-      setIsExiting(false);
+    try {
+      const exitMod = await exit.load();
+      const exitFlowResult = await exitMod.call(() => {});
+      setExitFlow(exitFlowResult);
+      // If call() returned without killing the process (bg session detach),
+      // clear isExiting so the UI is usable on reattach. No-op on the normal
+      // path — gracefulShutdown's process.exit() means we never get here.
+      if (exitFlowResult === null) {
+        setIsExiting(false);
+      }
+    } catch (error) {
+      // The UI is already torn down (isExiting hid the prompt), so exiting is
+      // the only sane recovery. Typical trigger: exit's lazily imported chunk
+      // is gone because the installed dist was replaced under this session.
+      logError(error);
+      void gracefulShutdown(0, 'prompt_input_exit').catch(() => process.exit(0));
     }
   }, []);
 
