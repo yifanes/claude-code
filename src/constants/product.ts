@@ -1,5 +1,11 @@
 export const PRODUCT_URL = 'https://github.com/claude-code-best/claude-code'
 
+/**
+ * Binary name this build is installed as. Must match package.json "bin".
+ * Used in user-facing hints (resume hints, tips); keep in sync when renaming.
+ */
+export const CLI_NAME = 'ccx'
+
 // Claude Code Remote session URLs
 export const CLAUDE_AI_BASE_URL = 'https://claude.ai'
 export const CLAUDE_AI_STAGING_BASE_URL = 'https://claude-ai.staging.ant.dev'

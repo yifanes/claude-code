@@ -38,6 +38,7 @@ import { getCurrentSessionTitle, sessionIdExists } from './sessionStorage.js'
 import { sleep } from './sleep.js'
 import { closeSentry } from './sentry.js'
 import { profileReport } from './startupProfiler.js'
+import { CLI_NAME } from '../constants/product.js'
 
 /**
  * Clean up terminal modes synchronously before process exit.
@@ -167,7 +168,9 @@ function printResumeHint(): void {
 
       writeSync(
         1,
-        chalk.dim(`\nResume this session with:\nccb --resume ${resumeArg}\n`),
+        chalk.dim(
+          `\nResume this session with:\n${CLI_NAME} --resume ${resumeArg}\n`,
+        ),
       )
       resumeHintPrinted = true
     } catch {
@@ -188,6 +191,17 @@ function forceExit(exitCode: number): never {
   if (failsafeTimer !== undefined) {
     clearTimeout(failsafeTimer)
     failsafeTimer = undefined
+  }
+  // zsh (PROMPT_SP) prints a '%' marker when a program exits without a
+  // trailing newline. The resume hint normally supplies one, but a session
+  // that never wrote a transcript has no hint — land the shell prompt on a
+  // fresh line regardless.
+  if (process.stdout.isTTY && !resumeHintPrinted) {
+    try {
+      writeSync(1, '\n')
+    } catch {
+      // Terminal may be gone (SIGHUP). Ignore.
+    }
   }
   // Drain stdin LAST, right before exit. cleanupTerminalModes() sent
   // DISABLE_MOUSE_TRACKING early, but the terminal round-trip plus any
