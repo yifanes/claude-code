@@ -4,9 +4,13 @@ import { getTerminalFocusState, subscribeTerminalFocus } from '@anthropic/ink'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { generateAwaySummary } from '../services/awaySummary.js'
 import type { Message } from '../types/message.js'
+import { logForDebugging } from '../utils/debug.js'
 import { createAwaySummaryMessage } from '../utils/messages.js'
 
-const BLUR_DELAY_MS = 5 * 60_000
+// Official 2.1.358 measured: fallback recap fires after ~3min of terminal blur
+// (its primary path is a model-authored StructuredOutput recap shown on return
+// after 5+min). Match the fallback's delay so typical short breaks still get one.
+const BLUR_DELAY_MS = 3 * 60_000
 
 type SetMessages = (updater: (prev: Message[]) => Message[]) => void
 
@@ -21,8 +25,8 @@ function hasSummarySinceLastUserTurn(messages: readonly Message[]): boolean {
 
 /**
  * Appends a "while you were away" summary message after the terminal has been
- * blurred for 5 minutes. Fires only when (a) 5min since blur, (b) no turn in
- * progress, and (c) no existing away_summary since the last user message.
+ * blurred for BLUR_DELAY_MS (3min). Fires only when (a) 3min since blur, (b) no
+ * turn in progress, and (c) no existing away_summary since the last user message.
  *
  * For terminals that don't support DECSET 1004 focus events (CMD, PowerShell),
  * falls back to idle-based detection: starts an idle timer after each turn
@@ -66,7 +70,13 @@ export function useAwaySummary(
 
     async function generate(): Promise<void> {
       pendingRef.current = false
-      if (hasSummarySinceLastUserTurn(messagesRef.current)) return
+      if (hasSummarySinceLastUserTurn(messagesRef.current)) {
+        logForDebugging(
+          '[awaySummary] skipped: recap already present since last user turn',
+        )
+        return
+      }
+      logForDebugging('[awaySummary] blur timer fired, generating recap')
       abortInFlight()
       const controller = new AbortController()
       abortRef.current = controller
@@ -75,6 +85,7 @@ export function useAwaySummary(
         controller.signal,
       )
       if (controller.signal.aborted || text === null) return
+      logForDebugging('[awaySummary] recap appended')
       setMessages(prev => [...prev, createAwaySummaryMessage(text)])
     }
 
