@@ -1,5 +1,4 @@
 import { CLI_NAME } from '../constants/product.js'
-import { sep } from 'path'
 import { getOriginalCwd } from '../bootstrap/state.js'
 import type { LogOption } from '../types/logs.js'
 import { quote } from './bash/shellQuote.js'
@@ -22,55 +21,27 @@ export type CrossProjectResumeResult =
     }
 
 /**
- * Check if a log is from a different project directory and determine
- * whether it's a related worktree or a completely different project.
- *
- * For same-repo worktrees, we can resume directly without requiring cd.
- * For different projects, we generate the cd command.
+ * Check if a log is from a different project directory. Different projects
+ * get a `cd <project> && ccx --resume <id>` command; same-repo worktree
+ * detection never shipped outside Anthropic, so `isSameRepoWorktree` is
+ * always false. `worktreePaths` is accepted for call-site compatibility.
  */
 export function checkCrossProjectResume(
   log: LogOption,
   showAllProjects: boolean,
-  worktreePaths: string[],
+  _worktreePaths: string[] = [],
 ): CrossProjectResumeResult {
   const currentCwd = getOriginalCwd()
-
-  if (!showAllProjects || !log.projectPath || log.projectPath === currentCwd) {
+  const projectPath = log.projectPath
+  if (!showAllProjects || !projectPath || projectPath === currentCwd) {
     return { isCrossProject: false }
   }
-
-  // Gate worktree detection to ants only for staged rollout
-  if (process.env.USER_TYPE !== 'ant') {
-    const sessionId = getSessionIdFromLog(log)
-    const command = `cd ${quote([log.projectPath])} && ${CLI_NAME} --resume ${sessionId}`
-    return {
-      isCrossProject: true,
-      isSameRepoWorktree: false,
-      command,
-      projectPath: log.projectPath,
-    }
-  }
-
-  // Check if log.projectPath is under a worktree of the same repo
-  const isSameRepo = worktreePaths.some(
-    wt => log.projectPath === wt || log.projectPath!.startsWith(wt + sep),
-  )
-
-  if (isSameRepo) {
-    return {
-      isCrossProject: true,
-      isSameRepoWorktree: true,
-      projectPath: log.projectPath,
-    }
-  }
-
-  // Different repo - generate cd command
   const sessionId = getSessionIdFromLog(log)
-  const command = `cd ${quote([log.projectPath])} && ${CLI_NAME} --resume ${sessionId}`
+  const command = `cd ${quote([projectPath])} && ${CLI_NAME} --resume ${sessionId}`
   return {
     isCrossProject: true,
     isSameRepoWorktree: false,
     command,
-    projectPath: log.projectPath,
+    projectPath,
   }
 }

@@ -160,14 +160,14 @@ export function LogSelector({
   const exitState = useExitOnCtrlCDWithKeybindings(onCancel);
   const isTerminalFocused = useTerminalFocus();
   const isResumeWithRenameEnabled = isCustomTitleEnabled();
-  const isDeepSearchEnabled = process.env.USER_TYPE === 'ant';
+  const isDeepSearchEnabled = false;
   const [themeName] = useTheme();
   const theme = getTheme(themeName);
   const highlightColor = React.useMemo(
     () => (text: string) => applyColor(text, theme.warning as Color),
     [theme.warning],
   );
-  const isAgenticSearchEnabled = process.env.USER_TYPE === 'ant';
+  const isAgenticSearchEnabled = false;
 
   const [currentBranch, setCurrentBranch] = React.useState<string | null>(null);
   const [branchFilterEnabled, setBranchFilterEnabled] = React.useState(false);
@@ -243,21 +243,7 @@ export function LogSelector({
 
   // Pre-build Fuse index once when logs change (not on every search query)
   const fuseIndex = React.useMemo(() => {
-    if (!isDeepSearchEnabled) return null;
-
-    const logsWithText = logs
-      .map(log => ({
-        log,
-        searchableText: searchableTextByLog.get(log) ?? '',
-      }))
-      .filter(item => item.searchableText);
-
-    return new Fuse(logsWithText, {
-      keys: ['searchableText'],
-      threshold: FUSE_THRESHOLD,
-      ignoreLocation: true,
-      includeScore: true,
-    });
+    return null;
   }, [logs, searchableTextByLog, isDeepSearchEnabled]);
 
   // Compute unique tags from logs (before any filtering)
@@ -344,57 +330,15 @@ export function LogSelector({
   }, [baseFilteredLogs, searchQuery]);
 
   // Show searching indicator when query is pending debounce
-  React.useEffect(() => {
-    if (isDeepSearchEnabled && deferredSearchQuery && deferredSearchQuery !== debouncedDeepSearchQuery) {
-      setIsSearching(true);
-    }
-  }, [deferredSearchQuery, debouncedDeepSearchQuery, isDeepSearchEnabled]);
+  React.useEffect(() => {}, [deferredSearchQuery, debouncedDeepSearchQuery, isDeepSearchEnabled]);
 
   // Async deep search effect - runs after 300ms debounce
   React.useEffect(() => {
-    if (!isDeepSearchEnabled || !debouncedDeepSearchQuery || !fuseIndex) {
-      setDeepSearchResults(null);
-      setIsSearching(false);
-      return;
-    }
+    setDeepSearchResults(null);
+    setIsSearching(false);
+    return;
 
     // Use setTimeout(0) to yield to the event loop - prevents UI freeze
-    const timeoutId = setTimeout(
-      (fuseIndex, debouncedDeepSearchQuery, setDeepSearchResults, setIsSearching) => {
-        const results = fuseIndex.search(debouncedDeepSearchQuery);
-
-        // Sort by date (newest first), with relevance as tie-breaker within same minute
-        results.sort((a, b) => {
-          const aTime = new Date(a.item.log.modified).getTime();
-          const bTime = new Date(b.item.log.modified).getTime();
-          const timeDiff = bTime - aTime;
-          if (Math.abs(timeDiff) > DATE_TIE_THRESHOLD_MS) {
-            return timeDiff;
-          }
-          // Within same minute window, use relevance score (lower is better)
-          return (a.score ?? 1) - (b.score ?? 1);
-        });
-
-        setDeepSearchResults({
-          results: results.map(r => ({
-            log: r.item.log,
-            score: r.score,
-            searchableText: r.item.searchableText,
-          })),
-          query: debouncedDeepSearchQuery,
-        });
-        setIsSearching(false);
-      },
-      0,
-      fuseIndex,
-      debouncedDeepSearchQuery,
-      setDeepSearchResults,
-      setIsSearching,
-    );
-
-    return () => {
-      clearTimeout(timeoutId);
-    };
   }, [debouncedDeepSearchQuery, fuseIndex, isDeepSearchEnabled]);
 
   // Merge title matches with async deep search results
@@ -583,44 +527,9 @@ export function LogSelector({
 
   // Handler for triggering agentic search
   const handleAgenticSearch = React.useCallback(async () => {
-    if (!searchQuery.trim() || !onAgenticSearch || !isAgenticSearchEnabled) {
-      return;
-    }
+    return;
 
     // Abort any previous search
-    agenticSearchAbortRef.current?.abort();
-    const abortController = new AbortController();
-    agenticSearchAbortRef.current = abortController;
-
-    setAgenticSearchState({ status: 'searching' });
-    logEvent('tengu_agentic_search_started', {
-      query_length: searchQuery.length,
-    });
-
-    try {
-      const results = await onAgenticSearch(searchQuery, logs, abortController.signal);
-      // Check if aborted before updating state
-      if (abortController.signal.aborted) {
-        return;
-      }
-      setAgenticSearchState({ status: 'results', results, query: searchQuery });
-      logEvent('tengu_agentic_search_completed', {
-        query_length: searchQuery.length,
-        results_count: results.length,
-      });
-    } catch (error) {
-      // Don't show error for aborted requests
-      if (abortController.signal.aborted) {
-        return;
-      }
-      setAgenticSearchState({
-        status: 'error',
-        message: error instanceof Error ? error.message : 'Search failed',
-      });
-      logEvent('tengu_agentic_search_error', {
-        query_length: searchQuery.length,
-      });
-    }
   }, [searchQuery, onAgenticSearch, isAgenticSearchEnabled, logs]);
 
   // Clear agentic search results/error when query changes

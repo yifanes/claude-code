@@ -25,22 +25,8 @@ export function getRecordFilePath(): string | null {
   if (recordingState.filePath !== null) {
     return recordingState.filePath
   }
-  if (process.env.USER_TYPE !== 'ant') {
-    return null
-  }
-  if (!isEnvTruthy(process.env.CLAUDE_CODE_TERMINAL_RECORDING)) {
-    return null
-  }
-  // Record alongside the transcript.
-  // Each launch gets its own file so --continue produces multiple recordings.
-  const projectsDir = join(getClaudeConfigHomeDir(), 'projects')
-  const projectDir = join(projectsDir, sanitizePath(getOriginalCwd()))
-  recordingState.timestamp = Date.now()
-  recordingState.filePath = join(
-    projectDir,
-    `${getSessionId()}-${recordingState.timestamp}.cast`,
-  )
-  return recordingState.filePath
+
+  return null
 }
 
 export function _resetRecordingStateForTesting(): void {

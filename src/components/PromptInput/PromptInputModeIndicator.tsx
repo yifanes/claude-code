@@ -49,8 +49,8 @@ type PromptCharProps = {
 function PromptChar({ isLoading, themeColor }: PromptCharProps): React.ReactNode {
   // Assign to original name for clarity within the function
   const teammateColor = themeColor;
-  const isAnt = process.env.USER_TYPE === 'ant';
-  const color = teammateColor ?? (isAnt ? 'subtle' : undefined);
+  const isAnt = false;
+  const color = teammateColor ?? undefined;
 
   return (
     <Text color={color} dimColor={isLoading}>

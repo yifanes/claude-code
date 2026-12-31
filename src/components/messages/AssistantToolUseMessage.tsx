@@ -62,7 +62,7 @@ export function AssistantToolUseMessage({
     state => !!state.toolPermissionContext.strippedDangerousRules,
   );
   const isAutoClassifier = permissionMode === 'auto' || (permissionMode === 'plan' && hasStrippedRules);
-  const isClassifierChecking = process.env.USER_TYPE === 'ant' && isClassifierCheckingRaw && permissionMode !== 'auto';
+  const isClassifierChecking = false;
 
   // Memoize on param identity (stable — from the persisted message object).
   // Zod safeParse allocates per call, and some tools' userFacingName()
@@ -170,13 +170,7 @@ export function AssistantToolUseMessage({
         {!isResolved &&
           !isQueued &&
           !defaultCollapsed &&
-          (isClassifierChecking ? (
-            <MessageResponse height={1}>
-              <Text dimColor>
-                {isAutoClassifier ? 'Auto classifier checking\u2026' : 'Bash classifier checking\u2026'}
-              </Text>
-            </MessageResponse>
-          ) : isWaitingForPermission ? (
+          (isWaitingForPermission ? (
             <MessageResponse height={1}>
               <Text dimColor>Waiting for permission…</Text>
             </MessageResponse>

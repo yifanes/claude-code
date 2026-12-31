@@ -294,37 +294,4 @@ describe('commit-push-pr getPromptForCommand', () => {
     ).toBeGreaterThan(0)
     expect(resultState.someState).toBe('value')
   })
-
-  test('ant undercover path strips reviewer/slack/changelog sections', async () => {
-    process.env.USER_TYPE = 'ant'
-
-    // Re-mock undercover to return true for this test
-    mock.module('src/utils/undercover.ts', () => ({
-      isUndercover: () => true,
-      getUndercoverInstructions: () => 'UNDERCOVER_INSTRUCTIONS',
-      shouldShowUndercoverAutoNotice: () => false,
-    }))
-
-    // Also re-mock attribution to return commit text
-    mock.module('src/utils/attribution.ts', () => ({
-      getAttributionTexts: () => ({
-        commit: 'Attribution text',
-        pr: 'PR Attribution',
-      }),
-      getEnhancedPRAttribution: async () => 'Enhanced PR Attribution',
-      countUserPromptsInMessages: () => 0,
-    }))
-
-    const { default: freshCmd } = await import('../commit-push-pr.js')
-
-    const result = await (freshCmd as any).getPromptForCommand(
-      '',
-      makeContext(),
-    )
-    expect(Array.isArray(result)).toBe(true)
-    // The undercover path removes slackStep, changelogSection, and reviewer args
-    // The prompt should not contain those sections
-    expect(result[0].text).not.toContain('CHANGELOG:START')
-    expect(result[0].text).not.toContain('Slack')
-  })
 })

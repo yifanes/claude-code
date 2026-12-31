@@ -63,7 +63,7 @@ export function PromptInputHelpMenu(props: Props): React.ReactNode {
         </Box>
         <Box>
           <Text dimColor={dimColor}>
-            {cycleModeShortcut} {process.env.USER_TYPE === 'ant' ? 'to cycle modes' : 'to auto-accept edits'}
+            {cycleModeShortcut} {'to auto-accept edits'}
           </Text>
         </Box>
         <Box>

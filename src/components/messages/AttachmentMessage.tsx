@@ -125,10 +125,7 @@ export function AttachmentMessage({ attachment, addMargin, verbose, isTranscript
       // names — shortId is undefined outside ant builds anyway.
       const names = attachment.skills.map(s => (s.shortId ? `${s.name} [${s.shortId}]` : s.name)).join(', ');
       const firstId = attachment.skills[0]?.shortId;
-      const hint =
-        process.env.USER_TYPE === 'ant' && !isDemoEnv && firstId
-          ? ` · /skill-feedback ${firstId} 1=wrong 2=noisy 3=good [comment]`
-          : '';
+      const hint = '';
       return (
         <Line>
           <Text bold>{attachment.skills.length}</Text> relevant {plural(attachment.skills.length, 'skill')}: {names}
@@ -426,9 +423,6 @@ type TaskStatusAttachment = Extract<Attachment, { type: 'task_status' }>;
 function TaskStatusMessage({ attachment }: { attachment: TaskStatusAttachment }): React.ReactNode {
   // For ants, killed task status is shown in the CoordinatorTaskPanel.
   // Don't render it again in the chat.
-  if (process.env.USER_TYPE === 'ant' && attachment.status === 'killed') {
-    return null;
-  }
 
   // Only access teammate-specific code when swarms are enabled.
   // TeammateTaskStatus subscribes to AppState; by gating the mount we

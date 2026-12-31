@@ -21,18 +21,22 @@ import { execSync } from 'node:child_process'
 
 const args = process.argv.slice(2)
 const sep = args.indexOf('--')
+const pruneAntOnly = args.includes('--ant')
 const flags = new Set(
   (sep === -1 ? args : args.slice(0, sep)).filter(a => /^[A-Z0-9_]+$/.test(a)),
 )
 const explicitFiles = sep === -1 ? [] : args.slice(sep + 1)
-if (flags.size === 0) {
+if (flags.size === 0 && !pruneAntOnly) {
   console.error('usage: prune-features.ts <FLAG>... [-- file...]')
   process.exit(1)
 }
+const pattern = pruneAntOnly
+  ? `USER_TYPE|getUserType\\(\\)|feature\\('(${[...flags].join('|')})'\\)`
+  : `feature\\('(${[...flags].join('|')})'\\)`
 const files = explicitFiles.length
   ? explicitFiles
   : execSync(
-      `rg -l "feature\\('(${[...flags].join('|')})'\\)" src packages/builtin-tools/src --glob '!**/__tests__/**' --glob '!**/*.test.*'`,
+      `rg -l "${pattern}" src packages/builtin-tools/src --glob '!**/__tests__/**' --glob '!**/*.test.*'`,
       { encoding: 'utf8' },
     )
       .trim()
@@ -44,6 +48,42 @@ const isFalse = n => n.kind === K.FalseKeyword
 const isTrue = n => n.kind === K.TrueKeyword
 const isNull = n => n.kind === K.NullKeyword
 const isLiteralLike = n => isFalse(n) || isTrue(n) || isNull(n)
+
+// `process.env.USER_TYPE === 'ant'` / `getUserType() === 'ant'` — never true outside Anthropic.
+// Returns true for `!==` (-> `true`), false for `===` (-> `false`), undefined otherwise.
+function antComparison(node) {
+  if (!pruneAntOnly || !ts.isBinaryExpression(node)) return undefined
+  const op = node.operatorToken.kind
+  const eq = op === K.EqualsEqualsEqualsToken || op === K.EqualsEqualsToken
+  const ne =
+    op === K.ExclamationEqualsEqualsToken || op === K.ExclamationEqualsToken
+  if (!eq && !ne) return undefined
+  const unwrap = n =>
+    ts.isAsExpression(n) || ts.isParenthesizedExpression(n)
+      ? unwrap(n.expression)
+      : n
+  const isUserType = raw => {
+    const n = unwrap(raw)
+    const isEnv =
+      ts.isPropertyAccessExpression(n) &&
+      n.name.text === 'USER_TYPE' &&
+      ts.isPropertyAccessExpression(n.expression) &&
+      n.expression.name.text === 'env' &&
+      ts.isIdentifier(n.expression.expression) &&
+      n.expression.expression.text === 'process'
+    const isGetter =
+      ts.isCallExpression(n) &&
+      ts.isIdentifier(n.expression) &&
+      n.expression.text === 'getUserType' &&
+      n.arguments.length === 0
+    return isEnv || isGetter
+  }
+  const isAnt = n => ts.isStringLiteral(unwrap(n)) && unwrap(n).text === 'ant'
+  const { left, right } = node
+  if ((isUserType(left) && isAnt(right)) || (isAnt(left) && isUserType(right)))
+    return ne
+  return undefined
+}
 
 function isFlagCall(node) {
   return (
@@ -82,9 +122,14 @@ function truthiness(node, lookup) {
     const isOr = node.operatorToken.kind === K.BarBarToken
     if (!isAnd && !isOr) return null
     const l = truthiness(node.left, lookup)
-    if (l === null) return null
-    if (isAnd) return l ? truthiness(node.right, lookup) : false
-    return l ? true : truthiness(node.right, lookup)
+    if (l !== null) {
+      if (isAnd) return l ? truthiness(node.right, lookup) : false
+      return l ? true : truthiness(node.right, lookup)
+    }
+    // left unknown: a literal on the right still decides a *condition*
+    const r = literalTruth(node.right)
+    if (r === null) return null
+    return isAnd ? false : true
   }
   return null
 }
@@ -96,14 +141,30 @@ function logicalValue(node, lookup) {
   const isOr = node.operatorToken.kind === K.BarBarToken
   if (!isAnd && !isOr) return undefined
   const l = truthiness(node.left, lookup)
-  if (l === null) return undefined
-  if (isAnd)
+  if (l !== null) {
+    if (isAnd) {
+      return l
+        ? { text: node.right }
+        : { text: isNull(node.left) ? 'null' : 'false' }
+    }
     return l
-      ? { text: node.right }
-      : { text: isNull(node.left) ? 'null' : 'false' }
-  return l
-    ? { text: isNull(node.left) ? 'null' : 'true' }
-    : { text: node.right }
+      ? { text: isNull(node.left) ? 'null' : 'true' }
+      : { text: node.right }
+  }
+  // Right-side rules: only the value-preserving ones. `x || true` -> `true` and
+  // `x && false` -> `false` hold for truthiness but change the runtime value
+  // (e.g. commander parsers `value => value || true`), so they are NOT applied.
+  // Only literal `true`/`false` on the right: `x || null` and `x || undefined`
+  // are not value-preserving when x is undefined.
+  const rLit =
+    node.right.kind === K.TrueKeyword
+      ? true
+      : node.right.kind === K.FalseKeyword
+        ? false
+        : null
+  if (rLit === null) return undefined
+  if (isAnd) return rLit ? { text: node.left } : undefined
+  return rLit ? undefined : { text: node.left }
 }
 
 /** one pass of edits; returns the number applied */
@@ -157,6 +218,15 @@ function onePass(file, text) {
         start: node.getStart(sf),
         end: node.getEnd(),
         replacement: 'false',
+      })
+      return
+    }
+    const ant = antComparison(node)
+    if (ant !== undefined) {
+      edits.push({
+        start: node.getStart(sf),
+        end: node.getEnd(),
+        replacement: ant ? 'true' : 'false',
       })
       return
     }
@@ -234,7 +304,12 @@ function onePass(file, text) {
         ts.isArrayLiteralExpression(inner) && inner.elements.length === 0
       const emptyObject =
         ts.isObjectLiteralExpression(inner) && inner.properties.length === 0
-      if (emptyArray || emptyObject) {
+      const isUndefined =
+        inner.kind === K.UndefinedKeyword ||
+        inner.kind === K.NullKeyword ||
+        inner.kind === K.FalseKeyword ||
+        inner.kind === K.TrueKeyword
+      if (emptyArray || emptyObject || isUndefined) {
         // remove the element and a following comma
         let end = node.getEnd()
         while (end < text.length && (text[end] === ' ' || text[end] === '\t'))
@@ -402,6 +477,12 @@ function onePass(file, text) {
     if (opensScope) scopes.pop()
   }
   visit(sf)
+  // Drop no-op edits (replacement identical to the original span): they would
+  // otherwise make the pass look productive and spin the loop to its cap.
+  for (let i = edits.length - 1; i >= 0; i--) {
+    const e = edits[i]
+    if (text.slice(e.start, e.end) === e.replacement) edits.splice(i, 1)
+  }
   if (edits.length === 0) return 0
   // apply from the end so positions stay valid; drop overlapping (keep outermost = earliest start)
   edits.sort((a, b) => b.start - a.start)

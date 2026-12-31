@@ -198,40 +198,6 @@ describe('commit command getPromptForCommand', () => {
     expect(Array.isArray(result)).toBe(true)
     expect(result[0].type).toBe('text')
   })
-
-  test('ant undercover path prepends undercover instructions', async () => {
-    process.env.USER_TYPE = 'ant'
-
-    mock.module('src/utils/undercover.ts', () => ({
-      isUndercover: () => true,
-      getUndercoverInstructions: () => 'SECRET_UNDERCOVER_PREFIX',
-      shouldShowUndercoverAutoNotice: () => false,
-    }))
-
-    mock.module('src/utils/attribution.ts', () => ({
-      getAttributionTexts: () => ({ commit: 'Co-Authored-By: Claude', pr: '' }),
-      getEnhancedPRAttribution: async () => undefined,
-      countUserPromptsInMessages: () => 0,
-    }))
-
-    const { default: freshCommit } = await import('../commit.js')
-    const mockContext = {
-      getAppState: () => ({
-        toolPermissionContext: {
-          alwaysAllowRules: { command: [] },
-        },
-      }),
-    }
-
-    const result = await (freshCommit as any).getPromptForCommand(
-      '',
-      mockContext,
-    )
-    expect(Array.isArray(result)).toBe(true)
-    expect(result[0].text).toContain('SECRET_UNDERCOVER_PREFIX')
-    expect(result[0].text).toContain('Co-Authored-By')
-  })
-
   test('getAppState override in context passes ALLOWED_TOOLS', async () => {
     let capturedCtx: any
 

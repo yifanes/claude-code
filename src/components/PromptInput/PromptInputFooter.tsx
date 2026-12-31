@@ -174,10 +174,10 @@ function PromptInputFooter({
               isNarrow={isNarrow}
             />
           )}
-          {process.env.USER_TYPE === 'ant' && isUndercover() && <Text dimColor>undercover</Text>}
+          {false}
         </Box>
       </Box>
-      {process.env.USER_TYPE === 'ant' && <CoordinatorTaskPanel />}
+      {false}
     </>
   );
 }

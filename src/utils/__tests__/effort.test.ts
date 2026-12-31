@@ -171,44 +171,6 @@ describe('convertEffortValueToLevel', () => {
 
     process.env.USER_TYPE = saved
   })
-
-  describe('ant numeric mapping', () => {
-    let savedUserType: string | undefined
-
-    beforeEach(() => {
-      savedUserType = process.env.USER_TYPE
-      process.env.USER_TYPE = 'ant'
-    })
-
-    afterEach(() => {
-      if (savedUserType === undefined) {
-        delete process.env.USER_TYPE
-      } else {
-        process.env.USER_TYPE = savedUserType
-      }
-    })
-
-    test("value <= 50 maps to 'low'", () => {
-      expect(convertEffortValueToLevel(50)).toBe('low')
-      expect(convertEffortValueToLevel(0)).toBe('low')
-      expect(convertEffortValueToLevel(-10)).toBe('low')
-    })
-
-    test("value 51-85 maps to 'medium'", () => {
-      expect(convertEffortValueToLevel(51)).toBe('medium')
-      expect(convertEffortValueToLevel(85)).toBe('medium')
-    })
-
-    test("value 86-100 maps to 'high'", () => {
-      expect(convertEffortValueToLevel(86)).toBe('high')
-      expect(convertEffortValueToLevel(100)).toBe('high')
-    })
-
-    test("value > 100 maps to 'max'", () => {
-      expect(convertEffortValueToLevel(101)).toBe('max')
-      expect(convertEffortValueToLevel(200)).toBe('max')
-    })
-  })
 })
 
 // ─── getEffortLevelDescription ─────────────────────────────────────────

@@ -413,11 +413,7 @@ function PromptInput({
   // exist. When only local_agent tasks are running (coordinator/fork mode), the
   // pill is absent, so the -1 sentinel would leave nothing visually selected.
   // In that case, skip -1 and treat 0 as the minimum selectable index.
-  const hasBgTaskPill = useMemo(
-    () =>
-      Object.values(tasks).some(t => isBackgroundTask(t) && !(process.env.USER_TYPE === 'ant' && isPanelAgentTask(t))),
-    [tasks],
-  );
+  const hasBgTaskPill = useMemo(() => Object.values(tasks).some(t => isBackgroundTask(t)), [tasks]);
   const minCoordinatorIndex = hasBgTaskPill ? -1 : 0;
   // Clamp index when tasks complete and the list shrinks beneath the cursor
   useEffect(() => {
@@ -481,9 +477,7 @@ function PromptInput({
   // Panel shows retained-completed agents too (getVisibleAgentTasks), so the
   // pill must stay navigable whenever the panel has rows — not just when
   // something is running.
-  const tasksFooterVisible =
-    (runningTaskCount > 0 || (process.env.USER_TYPE === 'ant' && coordinatorTaskCount > 0)) &&
-    !shouldHideTasksFooter(tasks, showSpinnerTree);
+  const tasksFooterVisible = !shouldHideTasksFooter(tasks, showSpinnerTree);
   const teamsFooterVisible = cachedTeams.length > 0;
   const bgAgentList = useBackgroundAgentTasks();
   const bgAgentFooterVisible = bgAgentList.length > 0;
@@ -1740,15 +1734,6 @@ function PromptInput({
           return;
         }
         // ↑ scrolls within the coordinator task list before leaving the pill
-        if (
-          tasksSelected &&
-          process.env.USER_TYPE === 'ant' &&
-          coordinatorTaskCount > 0 &&
-          coordinatorTaskIndex > minCoordinatorIndex
-        ) {
-          setCoordinatorTaskIndex(prev => prev - 1);
-          return;
-        }
         navigateFooter(-1, true);
       },
       'footer:down': () => {
@@ -1760,12 +1745,6 @@ function PromptInput({
           return;
         }
         // ↓ scrolls within the coordinator task list, never leaves the pill
-        if (tasksSelected && process.env.USER_TYPE === 'ant' && coordinatorTaskCount > 0) {
-          if (coordinatorTaskIndex < coordinatorTaskCount - 1) {
-            setCoordinatorTaskIndex(prev => prev + 1);
-          }
-          return;
-        }
         if (tasksSelected && !isTeammateMode) {
           setShowBashesDialog(true);
           selectFooterItem(null);

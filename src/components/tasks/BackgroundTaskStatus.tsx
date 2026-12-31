@@ -40,10 +40,7 @@ export function BackgroundTaskStatus({
   const viewingAgentTaskId = useAppState(s => s.viewingAgentTaskId);
 
   const runningTasks = useMemo(
-    () =>
-      (Object.values(tasks ?? {}) as TaskState[]).filter(
-        t => isBackgroundTask(t) && !(process.env.USER_TYPE === 'ant' && isPanelAgentTask(t)),
-      ),
+    () => (Object.values(tasks ?? {}) as TaskState[]).filter(t => isBackgroundTask(t)),
     [tasks],
   );
 

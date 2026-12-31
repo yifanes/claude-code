@@ -5,7 +5,7 @@ import { Text, useInterval } from '@anthropic/ink';
 
 // Show DevBar for dev builds or all ants
 function shouldShowDevBar(): boolean {
-  return process.env.NODE_ENV === 'development' || process.env.USER_TYPE === 'ant';
+  return process.env.NODE_ENV === 'development';
 }
 
 export function DevBar(): React.ReactNode {

@@ -81,9 +81,6 @@ export function SystemTextMessage({ message, addMargin, verbose, isTranscriptMod
 
   // Thinking messages are subtle, like turn duration (ant-only)
   if (message.subtype === 'thinking') {
-    if (process.env.USER_TYPE === 'ant') {
-      return <ThinkingMessage message={message} addMargin={addMargin} />;
-    }
     return null;
   }
 
@@ -172,18 +169,16 @@ function StopHookSummaryMessage({
 
   // Prefer wall-clock time when available (hooks run in parallel)
   const totalDurationMs = message.totalDurationMs ?? hookInfos.reduce((sum, h) => sum + (h.durationMs ?? 0), 0);
-  const isAnt = process.env.USER_TYPE === 'ant';
+  const isAnt = false;
 
   // Only show summary if there are errors or continuation was prevented
   // For ants: also show when hooks took > 500ms
   // Non-stop hooks (e.g. PreToolUse) are pre-filtered by the caller
   if (hookErrors.length === 0 && !preventedContinuation && !message.hookLabel) {
-    if (!isAnt || totalDurationMs < HOOK_TIMING_DISPLAY_THRESHOLD_MS) {
-      return null;
-    }
+    return null;
   }
 
-  const totalStr = isAnt && totalDurationMs > 0 ? ` (${formatSecondsShort(totalDurationMs)})` : '';
+  const totalStr = '';
   // Non-stop hooks (e.g. PreToolUse) render as a child line without bullet
   if (message.hookLabel) {
     return (
@@ -194,8 +189,7 @@ function StopHookSummaryMessage({
         </Text>
         {isTranscriptMode &&
           hookInfos.map((info, idx) => {
-            const durationStr =
-              isAnt && info.durationMs !== undefined ? ` (${formatSecondsShort(info.durationMs)})` : '';
+            const durationStr = '';
             return (
               <Text key={`cmd-${idx}`} dimColor>
                 {'     ⎿ '}
@@ -227,8 +221,7 @@ function StopHookSummaryMessage({
         {verbose &&
           hookInfos.length > 0 &&
           hookInfos.map((info, idx) => {
-            const durationStr =
-              isAnt && info.durationMs !== undefined ? ` (${formatSecondsShort(info.durationMs)})` : '';
+            const durationStr = '';
             return (
               <Text key={`cmd-${idx}`} dimColor>
                 ⎿ &nbsp;

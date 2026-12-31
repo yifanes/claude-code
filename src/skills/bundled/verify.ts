@@ -10,21 +10,5 @@ const DESCRIPTION =
     : 'Verify a code change does what it should by running the app.'
 
 export function registerVerifySkill(): void {
-  if (process.env.USER_TYPE !== 'ant') {
-    return
-  }
-
-  registerBundledSkill({
-    name: 'verify',
-    description: DESCRIPTION,
-    userInvocable: true,
-    files: SKILL_FILES,
-    async getPromptForCommand(args) {
-      const parts: string[] = [SKILL_BODY.trimStart()]
-      if (args) {
-        parts.push(`## User Request\n\n${args}`)
-      }
-      return [{ type: 'text', text: parts.join('\n\n') }]
-    },
-  })
+  return
 }

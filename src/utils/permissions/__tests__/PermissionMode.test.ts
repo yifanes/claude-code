@@ -181,39 +181,4 @@ describe('isExternalPermissionMode', () => {
     expect(isExternalPermissionMode('default')).toBe(true)
     expect(isExternalPermissionMode('plan')).toBe(true)
   })
-
-  describe("when USER_TYPE is 'ant'", () => {
-    const savedUserType = process.env.USER_TYPE
-
-    beforeEach(() => {
-      process.env.USER_TYPE = 'ant'
-    })
-
-    afterEach(() => {
-      if (savedUserType !== undefined) {
-        process.env.USER_TYPE = savedUserType
-      } else {
-        delete process.env.USER_TYPE
-      }
-    })
-
-    test("returns false for 'auto' (ant-only mode)", () => {
-      expect(isExternalPermissionMode('auto')).toBe(false)
-    })
-
-    test("returns false for 'bubble' (ant-only mode)", () => {
-      expect(isExternalPermissionMode('bubble')).toBe(false)
-    })
-
-    test('returns true for standard external modes', () => {
-      expect(isExternalPermissionMode('default')).toBe(true)
-      expect(isExternalPermissionMode('plan')).toBe(true)
-      expect(isExternalPermissionMode('dontAsk')).toBe(true)
-    })
-
-    test('returns true for acceptEdits and bypassPermissions', () => {
-      expect(isExternalPermissionMode('acceptEdits')).toBe(true)
-      expect(isExternalPermissionMode('bypassPermissions')).toBe(true)
-    })
-  })
 })

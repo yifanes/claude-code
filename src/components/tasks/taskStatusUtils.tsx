@@ -98,11 +98,6 @@ export function shouldHideTasksFooter(tasks: { [taskId: string]: TaskState }, sh
   if (!showSpinnerTree) return false;
   let hasVisibleTask = false;
   for (const t of Object.values(tasks) as TaskState[]) {
-    if (!isBackgroundTask(t) || (process.env.USER_TYPE === 'ant' && isPanelAgentTask(t))) {
-      continue;
-    }
-    hasVisibleTask = true;
-    if (t.type !== 'in_process_teammate') return false;
   }
   return hasVisibleTask;
 }

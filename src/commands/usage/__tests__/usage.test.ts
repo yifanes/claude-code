@@ -96,13 +96,3 @@ describe('usage command — metadata', () => {
     expect(desc.includes('usage') || desc.includes('plan')).toBe(true)
   })
 })
-
-describe('usage command — stats index is no longer standalone', () => {
-  test('stats/index default name is "usage" (delegated) OR it has aliases', async () => {
-    const mod = await import('../../stats/index.js')
-    const cmd = mod.default
-    const isUnifiedOrAliased =
-      cmd.name === 'usage' || (cmd.aliases?.includes('stats') ?? false)
-    expect(isUnifiedOrAliased).toBe(true)
-  })
-})

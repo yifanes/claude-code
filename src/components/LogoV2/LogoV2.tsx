@@ -163,23 +163,10 @@ export function LogoV2(): React.ReactNode {
             <Text>{announcement}</Text>
           </Box>
         )}
-        {process.env.USER_TYPE === 'ant' && !process.env.DEMO_VERSION && (
-          <Box paddingLeft={2} flexDirection="column">
-            <Text dimColor>Use /issue to report model behavior issues</Text>
-          </Box>
-        )}
-        {process.env.USER_TYPE === 'ant' && !process.env.DEMO_VERSION && (
-          <Box paddingLeft={2} flexDirection="column">
-            <Text color="warning">[ANT-ONLY] Logs:</Text>
-            <Text dimColor>API calls: {getDisplayPath(getDumpPromptsPath())}</Text>
-            <Text dimColor>Debug logs: {getDisplayPath(getDebugLogPath())}</Text>
-            {isDetailedProfilingEnabled() && (
-              <Text dimColor>Startup Perf: {getDisplayPath(getStartupPerfLogPath())}</Text>
-            )}
-          </Box>
-        )}
-        {process.env.USER_TYPE === 'ant' && <GateOverridesWarning />}
-        {process.env.USER_TYPE === 'ant' && <ExperimentEnrollmentNotice />}
+        {false}
+        {false}
+        {false}
+        {false}
       </>
     );
   }
@@ -243,8 +230,8 @@ export function LogoV2(): React.ReactNode {
             <Text color="warning">Your bash commands will be sandboxed. Disable with /sandbox.</Text>
           </Box>
         )}
-        {process.env.USER_TYPE === 'ant' && <GateOverridesWarning />}
-        {process.env.USER_TYPE === 'ant' && <ExperimentEnrollmentNotice />}
+        {false}
+        {false}
       </>
     );
   }
@@ -366,23 +353,10 @@ export function LogoV2(): React.ReactNode {
           <Text color="warning">Your bash commands will be sandboxed. Disable with /sandbox.</Text>
         </Box>
       )}
-      {process.env.USER_TYPE === 'ant' && !process.env.DEMO_VERSION && (
-        <Box paddingLeft={2} flexDirection="column">
-          <Text dimColor>Use /issue to report model behavior issues</Text>
-        </Box>
-      )}
-      {process.env.USER_TYPE === 'ant' && !process.env.DEMO_VERSION && (
-        <Box paddingLeft={2} flexDirection="column">
-          <Text color="warning">[ANT-ONLY] Logs:</Text>
-          <Text dimColor>API calls: {getDisplayPath(getDumpPromptsPath())}</Text>
-          <Text dimColor>Debug logs: {getDisplayPath(getDebugLogPath())}</Text>
-          {isDetailedProfilingEnabled() && (
-            <Text dimColor>Startup Perf: {getDisplayPath(getStartupPerfLogPath())}</Text>
-          )}
-        </Box>
-      )}
-      {process.env.USER_TYPE === 'ant' && <GateOverridesWarning />}
-      {process.env.USER_TYPE === 'ant' && <ExperimentEnrollmentNotice />}
+      {false}
+      {false}
+      {false}
+      {false}
     </>
   );
 }

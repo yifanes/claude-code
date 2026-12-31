@@ -76,9 +76,6 @@ export async function call(onDone: LocalJSXCommandOnDone, _context: unknown, arg
   }
 
   // Redirect base /mcp command to /plugins installed tab for ant users
-  if (process.env.USER_TYPE === 'ant') {
-    return <PluginSettings onComplete={onDone} args="manage" showMcpRedirectMessage />;
-  }
 
   return <MCPSettings onComplete={onDone} />;
 }

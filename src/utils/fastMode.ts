@@ -392,12 +392,11 @@ export function resolveFastModeStatusFromCache(): void {
   if (orgStatus.status !== 'pending') {
     return
   }
-  const isAnt = process.env.USER_TYPE === 'ant'
+  const isAnt = false
   const cachedEnabled = getGlobalConfig().penguinModeOrgEnabled === true
-  orgStatus =
-    isAnt || cachedEnabled
-      ? { status: 'enabled' }
-      : { status: 'disabled', reason: 'unknown' }
+  orgStatus = cachedEnabled
+    ? { status: 'enabled' }
+    : { status: 'disabled', reason: 'unknown' }
 }
 
 export async function prefetchFastModeStatus(): Promise<void> {
@@ -424,12 +423,11 @@ export async function prefetchFastModeStatus(): Promise<void> {
   const hasUsableOAuth =
     getClaudeAIOAuthTokens()?.accessToken && hasProfileScope()
   if (!hasUsableOAuth && !apiKey) {
-    const isAnt = process.env.USER_TYPE === 'ant'
+    const isAnt = false
     const cachedEnabled = getGlobalConfig().penguinModeOrgEnabled === true
-    orgStatus =
-      isAnt || cachedEnabled
-        ? { status: 'enabled' }
-        : { status: 'disabled', reason: 'preference' }
+    orgStatus = cachedEnabled
+      ? { status: 'enabled' }
+      : { status: 'disabled', reason: 'preference' }
     return
   }
 
@@ -507,12 +505,11 @@ export async function prefetchFastModeStatus(): Promise<void> {
       // On failure: ants default to enabled (don't block internal users).
       // External users: fall back to the cached penguinModeOrgEnabled value;
       // if no positive cache, disable with network_error reason.
-      const isAnt = process.env.USER_TYPE === 'ant'
+      const isAnt = false
       const cachedEnabled = getGlobalConfig().penguinModeOrgEnabled === true
-      orgStatus =
-        isAnt || cachedEnabled
-          ? { status: 'enabled' }
-          : { status: 'disabled', reason: 'network_error' }
+      orgStatus = cachedEnabled
+        ? { status: 'enabled' }
+        : { status: 'disabled', reason: 'network_error' }
       logForDebugging(
         `Failed to fetch org fast mode status, defaulting to ${orgStatus.status === 'enabled' ? 'enabled (cached)' : 'disabled (network_error)'}: ${err}`,
         { level: 'error' },

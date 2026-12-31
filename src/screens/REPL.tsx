@@ -166,9 +166,7 @@ import { getCwd } from '../utils/cwd.js';
 // Ant-only org warning. Conditional require so the org UUID list is
 // eliminated from external builds (one UUID is on excluded-strings).
 const useAntOrgWarningNotification: typeof import('../hooks/notifs/useAntOrgWarningNotification.js').useAntOrgWarningNotification =
-  process.env.USER_TYPE === 'ant'
-    ? require('../hooks/notifs/useAntOrgWarningNotification.js').useAntOrgWarningNotification
-    : () => {};
+  () => {};
 // Dead code elimination: conditional import for coordinator mode
 const getCoordinatorUserContext: (
   mcpClients: ReadonlyArray<{ name: string }>,
@@ -360,14 +358,7 @@ import { IdeOnboardingDialog } from '../components/IdeOnboardingDialog.js';
 import { EffortCallout, shouldShowEffortCallout } from '../components/EffortCallout.js';
 import type { EffortValue } from '../utils/effort.js';
 /* eslint-disable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
-const AntModelSwitchCallout =
-  process.env.USER_TYPE === 'ant' ? require('../components/AntModelSwitchCallout.js').AntModelSwitchCallout : null;
-const shouldShowAntModelSwitch =
-  process.env.USER_TYPE === 'ant'
-    ? require('../components/AntModelSwitchCallout.js').shouldShowModelSwitchCallout
-    : (): boolean => false;
-const UndercoverAutoCallout =
-  process.env.USER_TYPE === 'ant' ? require('../components/UndercoverAutoCallout.js').UndercoverAutoCallout : null;
+const shouldShowAntModelSwitch = (): boolean => false;
 /* eslint-enable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 import { activityManager } from '../utils/activityManager.js';
 import { createAbortController } from '../utils/abortController.js';
@@ -775,10 +766,7 @@ export function REPL({
   // Env-var gates hoisted to mount-time — isEnvTruthy does toLowerCase+trim+
   // includes, and these were on the render path (hot during PageUp spam).
   const titleDisabled = useMemo(() => isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE), []);
-  const moreRightEnabled = useMemo(
-    () => process.env.USER_TYPE === 'ant' && isEnvTruthy(process.env.CLAUDE_MORERIGHT),
-    [],
-  );
+  const moreRightEnabled = useMemo(() => false, []);
   const disableVirtualScroll = useMemo(() => isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL), []);
   const disableMessageActionsRaw = useMemo(() => isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_MESSAGE_ACTIONS), []);
   const disableMessageActions = false;
@@ -915,9 +903,6 @@ export function REPL({
   const [showIdeOnboarding, setShowIdeOnboarding] = useState(false);
   // Dead code elimination: model switch callout state (ant-only)
   const [showModelSwitchCallout, setShowModelSwitchCallout] = useState(() => {
-    if (process.env.USER_TYPE === 'ant') {
-      return shouldShowAntModelSwitch();
-    }
     return false;
   });
   const [showEffortCallout, setShowEffortCallout] = useState(() => shouldShowEffortCallout(mainLoopModel));
@@ -1173,17 +1158,6 @@ export function REPL({
 
   const [showUndercoverCallout, setShowUndercoverCallout] = useState(false);
   useEffect(() => {
-    if (process.env.USER_TYPE === 'ant') {
-      void (async () => {
-        // Wait for repo classification to settle (memoized, no-op if primed).
-        const { isInternalModelRepo } = await import('../utils/commitAttribution.js');
-        await isInternalModelRepo();
-        const { shouldShowUndercoverAutoNotice } = await import('../utils/undercover.js');
-        if (shouldShowUndercoverAutoNotice()) {
-          setShowUndercoverCallout(true);
-        }
-      })();
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -2210,11 +2184,8 @@ export function REPL({
     if (allowDialogsWithAnimation && showIdeOnboarding) return 'ide-onboarding';
 
     // Model switch callout (ant-only, eliminated from external builds)
-    if (process.env.USER_TYPE === 'ant' && allowDialogsWithAnimation && showModelSwitchCallout) return 'model-switch';
 
     // Undercover auto-enable explainer (ant-only, eliminated from external builds)
-    if (process.env.USER_TYPE === 'ant' && allowDialogsWithAnimation && showUndercoverCallout)
-      return 'undercover-callout';
 
     // Effort callout (shown once for Opus 4.6 users when effort is enabled)
     if (allowDialogsWithAnimation && showEffortCallout) return 'effort-callout';
@@ -2670,20 +2641,7 @@ export function REPL({
         dynamicSkillDirTriggers: new Set<string>(),
         discoveredSkillNames: discoveredSkillNamesRef.current,
         setResponseLength,
-        pushApiMetricsEntry:
-          process.env.USER_TYPE === 'ant'
-            ? (ttftMs: number) => {
-                const now = Date.now();
-                const baseline = responseLengthRef.current;
-                apiMetricsRef.current.push({
-                  ttftMs,
-                  firstTokenTime: now,
-                  lastTokenTime: now,
-                  responseLengthBaseline: baseline,
-                  endResponseLength: baseline,
-                });
-              }
-            : undefined,
+        pushApiMetricsEntry: undefined,
         setStreamMode,
         onCompactProgress: event => {
           switch (event.type) {
@@ -3199,44 +3157,6 @@ export function REPL({
 
       // Capture ant-only API metrics before resetLoadingState clears the ref.
       // For multi-request turns (tool use loops), compute P50 across all requests.
-      if (process.env.USER_TYPE === 'ant' && apiMetricsRef.current.length > 0) {
-        const entries = apiMetricsRef.current;
-
-        const ttfts = entries.map(e => e.ttftMs);
-        // Compute per-request OTPS using only active streaming time and
-        // streaming-only content. endResponseLength tracks content added by
-        // streaming deltas only, excluding subagent/compaction inflation.
-        const otpsValues = entries.map(e => {
-          const delta = Math.round((e.endResponseLength - e.responseLengthBaseline) / 4);
-          const samplingMs = e.lastTokenTime - e.firstTokenTime;
-          return samplingMs > 0 ? Math.round(delta / (samplingMs / 1000)) : 0;
-        });
-
-        const isMultiRequest = entries.length > 1;
-        const hookMs = getTurnHookDurationMs();
-        const hookCount = getTurnHookCount();
-        const toolMs = getTurnToolDurationMs();
-        const toolCount = getTurnToolCount();
-        const classifierMs = getTurnClassifierDurationMs();
-        const classifierCount = getTurnClassifierCount();
-        const turnMs = Date.now() - loadingStartTimeRef.current;
-        setMessages(prev => [
-          ...prev,
-          createApiMetricsMessage({
-            ttftMs: isMultiRequest ? median(ttfts) : ttfts[0]!,
-            otps: isMultiRequest ? median(otpsValues) : otpsValues[0]!,
-            isP50: isMultiRequest,
-            hookDurationMs: hookMs > 0 ? hookMs : undefined,
-            hookCount: hookCount > 0 ? hookCount : undefined,
-            turnDurationMs: turnMs > 0 ? turnMs : undefined,
-            toolDurationMs: toolMs > 0 ? toolMs : undefined,
-            toolCount: toolCount > 0 ? toolCount : undefined,
-            classifierDurationMs: classifierMs > 0 ? classifierMs : undefined,
-            classifierCount: classifierCount > 0 ? classifierCount : undefined,
-            configWriteCount: getGlobalConfigWriteCount(),
-          }),
-        ]);
-      }
 
       resetLoadingState();
 
@@ -4579,16 +4499,6 @@ export function REPL({
   // - Workers receive permission responses via mailbox messages
   // - Leaders receive permission requests via mailbox messages
 
-  if (process.env.USER_TYPE === 'ant') {
-    // Tasks mode: watch for tasks and auto-process them
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    useTaskListWatcher({
-      taskListId,
-      isLoading,
-      onSubmitTask: handleIncomingPrompt,
-    });
-  }
-
   // Proactive mode: auto-tick when enabled (via /proactive command)
   // Moved out of USER_TYPE === 'ant' block so external users can use it.
   // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -4768,14 +4678,6 @@ export function REPL({
 
     // Fall back to default behavior
     const hookType = currentHooks[0]?.data.hookEvent === 'SubagentStop' ? 'subagent stop' : 'stop';
-
-    if (process.env.USER_TYPE === 'ant') {
-      const cmd = currentHooks[completedCount]?.data.command;
-      const label = cmd ? ` '${truncateToWidth(cmd, 40)}'` : '';
-      return total === 1
-        ? `running ${hookType} hook${label}`
-        : `running ${hookType} hook${label}\u2026 ${completedCount}/${total}`;
-    }
 
     return total === 1 ? `running ${hookType} hook` : `running stop hooks… ${completedCount}/${total}`;
   }, [messages, isLoading]);
@@ -5420,7 +5322,6 @@ export function REPL({
                   leaderIsIdle={!isLoading}
                 />
               )}
-              {!showSpinner && !isLoading && !userInputOnProcessing && !hasRunningTeammates && false}
             </>
           }
           bottom={
@@ -5697,23 +5598,8 @@ export function REPL({
                     installationStatus={ideInstallationStatus}
                   />
                 )}
-                {process.env.USER_TYPE === 'ant' && focusedInputDialog === 'model-switch' && AntModelSwitchCallout && (
-                  <AntModelSwitchCallout
-                    onDone={(selection: string, modelAlias?: string) => {
-                      setShowModelSwitchCallout(false);
-                      if (selection === 'switch' && modelAlias) {
-                        setAppState(prev => ({
-                          ...prev,
-                          mainLoopModel: modelAlias,
-                          mainLoopModelForSession: null,
-                        }));
-                      }
-                    }}
-                  />
-                )}
-                {process.env.USER_TYPE === 'ant' &&
-                  focusedInputDialog === 'undercover-callout' &&
-                  UndercoverAutoCallout && <UndercoverAutoCallout onDone={() => setShowUndercoverCallout(false)} />}
+                {false}
+                {false}
                 {focusedInputDialog === 'effort-callout' && (
                   <EffortCallout
                     model={mainLoopModel}
@@ -5956,7 +5842,7 @@ export function REPL({
                     }}
                   />
                 )}
-                {process.env.USER_TYPE === 'ant' && <DevBar />}
+                {false}
               </Box>
               {feature('BUDDY') && !(companionNarrow && isFullscreenEnvEnabled()) && companionVisible ? (
                 <CompanionSprite />

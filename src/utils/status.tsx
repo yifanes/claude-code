@@ -28,18 +28,7 @@ export type Property = {
 export type Diagnostic = React.ReactNode;
 
 export function buildSandboxProperties(): Property[] {
-  if (process.env.USER_TYPE !== 'ant') {
-    return [];
-  }
-
-  const isSandboxed = SandboxManager.isSandboxingEnabled();
-
-  return [
-    {
-      label: 'Bash Sandbox',
-      value: isSandboxed ? 'Enabled' : 'Disabled',
-    },
-  ];
+  return [];
 }
 
 export function buildIDEProperties(

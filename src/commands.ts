@@ -284,9 +284,6 @@ const COMMANDS = memoize((): Command[] => [
   tui,
   tuiNonInteractive,
   onboarding,
-  ...(process.env.USER_TYPE === 'ant' && !process.env.IS_DEMO
-    ? INTERNAL_ONLY_COMMANDS
-    : []),
 ])
 
 export const builtInCommandNames = memoize(

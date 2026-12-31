@@ -15,9 +15,10 @@ const PROMPT_HEAD = `Search for deferred tools by name or keyword. LOW PRIORITY 
 // via system-reminder attachments. When disabled: prepended
 // <available-deferred-tools> block (pre-gate behavior).
 function getToolLocationHint(): string {
-  const deltaEnabled =
-    process.env.USER_TYPE === 'ant' ||
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_glacier_2xr', false)
+  const deltaEnabled = getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_glacier_2xr',
+    false,
+  )
   return deltaEnabled
     ? 'Deferred tools appear by name in <system-reminder> messages.'
     : 'Deferred tools appear by name in <available-deferred-tools> messages.'

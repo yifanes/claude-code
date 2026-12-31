@@ -173,7 +173,7 @@ export const TaskOutputTool: Tool<InputSchema, TaskOutputToolOutput> = buildTool
   },
 
   isEnabled() {
-    return process.env.USER_TYPE !== 'ant';
+    return true;
   },
 
   isReadOnly(_input) {

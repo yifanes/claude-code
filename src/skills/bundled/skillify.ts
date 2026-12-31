@@ -157,42 +157,5 @@ After writing, tell the user:
 `
 
 export function registerSkillifySkill(): void {
-  if (process.env.USER_TYPE !== 'ant') {
-    return
-  }
-
-  registerBundledSkill({
-    name: 'skillify',
-    description:
-      "Capture this session's repeatable process into a skill. Call at end of the process you want to capture with an optional description.",
-    allowedTools: [
-      'Read',
-      'Write',
-      'Edit',
-      'Glob',
-      'Grep',
-      'AskUserQuestion',
-      'Bash(mkdir:*)',
-    ],
-    userInvocable: true,
-    disableModelInvocation: true,
-    argumentHint: '[description of the process you want to capture]',
-    async getPromptForCommand(args, context) {
-      const sessionMemory =
-        (await getSessionMemoryContent()) ?? 'No session memory available.'
-      const userMessages = extractUserMessages(
-        getMessagesAfterCompactBoundary(context.messages),
-      )
-
-      const userDescriptionBlock = args
-        ? `The user described this process as: "${args}"`
-        : ''
-
-      const prompt = SKILLIFY_PROMPT.replace('{{sessionMemory}}', sessionMemory)
-        .replace('{{userMessages}}', userMessages.join('\n\n---\n\n'))
-        .replace('{{userDescriptionBlock}}', userDescriptionBlock)
-
-      return [{ type: 'text', text: prompt }]
-    },
-  })
+  return
 }
