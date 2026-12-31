@@ -66,7 +66,6 @@ export type {
 } from './interfaces.js'
 
 // Transport
-export { createLinkedTransportPair } from './transport/InProcessTransport.js'
 
 // String utilities
 export {
