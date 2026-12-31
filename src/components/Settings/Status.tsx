@@ -12,7 +12,6 @@ import {
   buildAccountProperties,
   buildAPIProviderProperties,
   buildIDEProperties,
-  buildInstallationDiagnostics,
   buildInstallationHealthDiagnostics,
   buildMcpProperties,
   buildMemoryDiagnostics,
@@ -68,11 +67,7 @@ function buildSecondarySection({
 }
 
 export async function buildDiagnostics(): Promise<Diagnostic[]> {
-  return [
-    ...(await buildInstallationDiagnostics()),
-    ...(await buildInstallationHealthDiagnostics()),
-    ...(await buildMemoryDiagnostics()),
-  ];
+  return [...(await buildInstallationHealthDiagnostics()), ...(await buildMemoryDiagnostics())];
 }
 
 function PropertyValue({ value }: { value: Property['value'] }): React.ReactNode {

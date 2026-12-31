@@ -11,10 +11,8 @@ import { getOauthAccountInfo, getRateLimitTier, getSubscriptionType } from '../.
 import { hasClaudeAiBillingAccess } from '../../utils/billing.js';
 import { call as extraUsageCall } from '../extra-usage/extra-usage.js';
 import { extraUsage } from '../extra-usage/index.js';
-import upgrade from '../upgrade/index.js';
-import { call as upgradeCall } from '../upgrade/upgrade.js';
 
-type RateLimitOptionsMenuOptionType = 'upgrade' | 'extra-usage' | 'cancel';
+type RateLimitOptionsMenuOptionType = 'extra-usage' | 'cancel';
 
 type RateLimitOptionsMenuProps = {
   onDone: (
@@ -75,13 +73,6 @@ function RateLimitOptionsMenu({ onDone, context }: RateLimitOptionsMenuProps): R
       }
     }
 
-    if (!isMax20x && !isTeamOrEnterprise && upgrade.isEnabled()) {
-      actionOptions.push({
-        label: 'Upgrade your plan',
-        value: 'upgrade',
-      });
-    }
-
     const cancelOption: OptionWithDescription<RateLimitOptionsMenuOptionType> = {
       label: 'Stop and wait for limit to reset',
       value: 'cancel',
@@ -106,14 +97,7 @@ function RateLimitOptionsMenu({ onDone, context }: RateLimitOptionsMenuProps): R
   }
 
   function handleSelect(value: RateLimitOptionsMenuOptionType): void {
-    if (value === 'upgrade') {
-      logEvent('tengu_rate_limit_options_menu_select_upgrade', {});
-      void upgradeCall(onDone, context).then(jsx => {
-        if (jsx) {
-          setSubCommandJSX(jsx);
-        }
-      });
-    } else if (value === 'extra-usage') {
+    if (value === 'extra-usage') {
       logEvent('tengu_rate_limit_options_menu_select_extra_usage', {});
       void extraUsageCall(onDone, context).then(jsx => {
         if (jsx) {
