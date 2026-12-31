@@ -837,7 +837,26 @@ async function getMessagesForSlashCommand(
                 shouldHidePromptInput: false,
                 clearLocalJSX: true,
               });
-              void resolve({ messages: [], shouldQuery: false, command });
+              // Don't fail silently. The usual cause is a lazily loaded command
+              // chunk that no longer exists because the install was replaced
+              // under a running session; the user otherwise just sees nothing.
+              const error = e instanceof Error ? e : new Error(String(e));
+              const input = formatCommandInput(command, args);
+              const hint = /ERR_MODULE_NOT_FOUND|Cannot find module/i.test(error.message)
+                ? ' The ccx installation changed while this session was running — restart ccx.'
+                : '';
+              void resolve({
+                messages: [
+                  createUserMessage({
+                    content: prepareUserContent({ inputString: input, precedingInputBlocks }),
+                  }),
+                  createCommandInputMessage(
+                    `<local-command-stderr>Couldn't load ${input}: ${error.message}${hint}</local-command-stderr>`,
+                  ),
+                ],
+                shouldQuery: false,
+                command,
+              });
             });
         });
       }
