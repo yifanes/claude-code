@@ -88,25 +88,6 @@ export async function hasImageInClipboard(): Promise<boolean> {
   if (process.platform !== 'darwin') {
     return false
   }
-  if (
-    feature('NATIVE_CLIPBOARD_IMAGE') &&
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_collage_kaleidoscope', true)
-  ) {
-    // Native NSPasteboard check (~0.03ms warm). Fall through to osascript
-    // when the module/export is missing. Catch a throw too: it would surface
-    // as an unhandled rejection in useClipboardImageHint's setTimeout.
-    try {
-      const { getNativeModule } = await import('image-processor-napi')
-      const nativeModule = getNativeModule()
-      if (nativeModule && 'hasClipboardImage' in nativeModule) {
-        const hasImage = (nativeModule as unknown as Record<string, Function>)
-          .hasClipboardImage
-        if (hasImage) return hasImage()
-      }
-    } catch (e) {
-      logError(e as Error)
-    }
-  }
   const result = await execFileNoThrowWithCwd('osascript', [
     '-e',
     'the clipboard as «class PNGf»',

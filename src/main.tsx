@@ -1479,12 +1479,6 @@ async function run(): Promise<CommanderCommand> {
 
           // Reserved MCP names for Chrome/ComputerUse removed in hardened build.
           const reservedNameError: string | null = null;
-          if (reservedNameError) {
-            // stderr+exit(1) — a throw here becomes a silent unhandled
-            // rejection in stream-json mode (void main() in cli.tsx).
-            process.stderr.write(`Error: ${reservedNameError}\n`);
-            process.exit(1);
-          }
 
           // Add dynamic scope to all configs. type:'sdk' entries pass through
           // unchanged — they're extracted into sdkMcpConfigs downstream and
@@ -1709,9 +1703,7 @@ async function run(): Promise<CommanderCommand> {
       logForDebugging('[STARTUP] Running setup()...');
       const setupStart = Date.now();
       const { setup } = await import('./setup.js');
-      const messagingSocketPath = feature('UDS_INBOX')
-        ? (options as { messagingSocketPath?: string }).messagingSocketPath
-        : undefined;
+      const messagingSocketPath = undefined;
       // Parallelize setup() with commands+agents loading. setup()'s ~28ms is
       // mostly startUdsMessaging (socket bind, ~20ms) — not disk-bound, so it
       // doesn't contend with getCommands' file reads. Gated on !worktreeEnabled
@@ -1754,11 +1746,6 @@ async function run(): Promise<CommanderCommand> {
       // Callers who inject and also want those injections visible in the
       // stream pass --messaging-socket-path explicitly (or --replay-user-messages).
       let effectiveReplayUserMessages = !!options.replayUserMessages;
-      if (feature('UDS_INBOX')) {
-        if (!effectiveReplayUserMessages && outputFormat === 'stream-json') {
-          effectiveReplayUserMessages = !!(options as { messagingSocketPath?: string }).messagingSocketPath;
-        }
-      }
 
       if (getIsNonInteractiveSession()) {
         // Apply full merged settings env now (including project-scoped
@@ -3261,15 +3248,6 @@ async function run(): Promise<CommanderCommand> {
     program.addOption(new Option('--proactive', 'Start in proactive autonomous mode'));
   }
 
-  if (feature('UDS_INBOX')) {
-    program.addOption(
-      new Option(
-        '--messaging-socket-path <path>',
-        'Unix domain socket path for the UDS messaging server (defaults to a tmp path)',
-      ),
-    );
-  }
-
   // Teammate identity options (set by leader when spawning tmux teammates)
   // These replace the CLAUDE_CODE_* environment variables
   program.addOption(new Option('--agent-id <id>', 'Teammate agent ID').hideHelp());
@@ -3284,10 +3262,6 @@ async function run(): Promise<CommanderCommand> {
       .hideHelp(),
   );
   program.addOption(new Option('--agent-type <type>', 'Custom agent type for this teammate').hideHelp());
-
-  if (feature('HARD_FAIL')) {
-    program.addOption(new Option('--hard-fail', 'Crash on logError calls instead of silently logging').hideHelp());
-  }
 
   profileCheckpoint('run_main_options_built');
 

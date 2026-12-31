@@ -58,25 +58,16 @@ const monitorCmd = feature('MONITOR_TOOL')
 const coordinatorCmd = feature('COORDINATOR_MODE')
   ? require('./commands/coordinator.js').default
   : null
-const forceSnip = feature('HISTORY_SNIP')
-  ? require('./commands/force-snip.js').default
-  : null
 const clearSkillIndexCache = feature('EXPERIMENTAL_SKILL_SEARCH')
   ? (
       require('./services/skillSearch/localSearch.js') as typeof import('./services/skillSearch/localSearch.js')
     ).clearSkillIndexCache
   : null
-const torch = feature('TORCH') ? require('./commands/torch.js').default : null
 const daemonCmd = feature('BG_SESSIONS')
   ? require('./commands/daemon/index.js').default
   : null
 const jobCmd = feature('TEMPLATES')
   ? require('./commands/job/index.js').default
-  : null
-const forkCmd = feature('FORK_SUBAGENT')
-  ? (
-      require('./commands/fork/index.js') as typeof import('./commands/fork/index.js')
-    ).default
   : null
 const buddy = feature('BUDDY')
   ? (
@@ -258,7 +249,7 @@ const COMMANDS = memoize((): Command[] => [
   usageReport,
   vim,
   webTools,
-  ...(forkCmd ? [forkCmd] : []),
+
   ...(buddy ? [buddy] : []),
   ...(poor ? [poor] : []),
   ...(goalCmd ? [goalCmd] : []),
@@ -274,10 +265,10 @@ const COMMANDS = memoize((): Command[] => [
   ...(!isUsing3PServices() ? [logout, login()] : []),
   passes,
   tasks,
-  ...(torch ? [torch] : []),
+
   ...(daemonCmd ? [daemonCmd] : []),
   ...(jobCmd ? [jobCmd] : []),
-  ...(forceSnip ? [forceSnip] : []),
+
   summary,
   recap,
   skillLearning,

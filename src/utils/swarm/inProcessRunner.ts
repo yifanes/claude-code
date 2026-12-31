@@ -164,24 +164,6 @@ function createInProcessCanUseTool(
     // For bash commands, try classifier auto-approval before showing leader dialog.
     // Agents await the classifier result (rather than racing it against user
     // interaction like the main agent).
-    if (
-      feature('BASH_CLASSIFIER') &&
-      tool.name === BASH_TOOL_NAME &&
-      result.pendingClassifierCheck
-    ) {
-      const classifierDecision = await awaitClassifierAutoApproval(
-        result.pendingClassifierCheck,
-        abortController.signal,
-        toolUseContext.options.isNonInteractiveSession,
-      )
-      if (classifierDecision) {
-        return {
-          behavior: 'allow',
-          updatedInput: input as Record<string, unknown>,
-          decisionReason: classifierDecision,
-        }
-      }
-    }
 
     // Check if aborted before showing UI
     if (abortController.signal.aborted) {

@@ -496,17 +496,9 @@ export async function buildYoloSystemPrompt(
   )
 
   const autoMode = getAutoModeConfig()
-  const includeBashPromptRules = feature('BASH_CLASSIFIER')
-    ? !usingExternal
-    : false
-  const allowDescriptions = [
-    ...(includeBashPromptRules ? getBashPromptAllowDescriptions(context) : []),
-    ...(autoMode?.allow ?? []),
-  ]
-  const denyDescriptions = [
-    ...(includeBashPromptRules ? getBashPromptDenyDescriptions(context) : []),
-    ...(autoMode?.soft_deny ?? []),
-  ]
+  const includeBashPromptRules = false
+  const allowDescriptions = [...(autoMode?.allow ?? [])]
+  const denyDescriptions = [...(autoMode?.soft_deny ?? [])]
 
   // All three sections use the same <foo_to_replace>...</foo_to_replace>
   // delimiter pattern. The external template wraps its defaults inside the

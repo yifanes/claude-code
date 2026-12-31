@@ -36,19 +36,15 @@ export { WebSearchTool } from './tools/WebSearchTool/WebSearchTool.js'
 export { TestingPermissionTool } from './tools/testing/TestingPermissionTool.js'
 
 // Feature-gated tools
-export { CtxInspectTool } from './tools/CtxInspectTool/CtxInspectTool.js'
 export { MonitorTool } from './tools/MonitorTool/MonitorTool.js'
 export { REPLTool } from './tools/REPLTool/REPLTool.js'
-export { ReviewArtifactTool } from './tools/ReviewArtifactTool/ReviewArtifactTool.js'
 export { CronCreateTool } from './tools/ScheduleCronTool/CronCreateTool.js'
 export { CronDeleteTool } from './tools/ScheduleCronTool/CronDeleteTool.js'
 export { CronListTool } from './tools/ScheduleCronTool/CronListTool.js'
 export { SendMessageTool } from './tools/SendMessageTool/SendMessageTool.js'
 export { SleepTool } from './tools/SleepTool/SleepTool.js'
-export { SnipTool } from './tools/SnipTool/SnipTool.js'
 export { TeamCreateTool } from './tools/TeamCreateTool/TeamCreateTool.js'
 export { TeamDeleteTool } from './tools/TeamDeleteTool/TeamDeleteTool.js'
-export { TerminalCaptureTool } from './tools/TerminalCaptureTool/TerminalCaptureTool.js'
 export { VerifyPlanExecutionTool } from './tools/VerifyPlanExecutionTool/VerifyPlanExecutionTool.js'
 
 // Constants

@@ -783,7 +783,7 @@ export function REPL({
   );
   const disableVirtualScroll = useMemo(() => isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL), []);
   const disableMessageActionsRaw = useMemo(() => isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_MESSAGE_ACTIONS), []);
-  const disableMessageActions = feature('MESSAGE_ACTIONS') ? disableMessageActionsRaw : false;
+  const disableMessageActions = false;
 
   // Log REPL mount/unmount lifecycle
   useEffect(() => {
@@ -2733,7 +2733,7 @@ export function REPL({
         },
         resume,
         setConversationId,
-        requestPrompt: feature('HOOK_PROMPTS') ? requestPrompt : undefined,
+        requestPrompt: undefined,
         contentReplacementState: contentReplacementStateRef.current,
       };
     },
@@ -2978,33 +2978,6 @@ export function REPL({
             }
           }
           // Relay assistant response to master when in slave mode.
-          if (feature('UDS_INBOX') && newMessage.type === 'assistant') {
-            // Extract text from content blocks (API format)
-            const msg = newMessage.message as any;
-            const contentBlocks = msg?.content ?? (newMessage as any).content ?? [];
-            const textParts: string[] = [];
-            if (Array.isArray(contentBlocks)) {
-              for (const block of contentBlocks) {
-                if (typeof block === 'string') {
-                  textParts.push(block);
-                } else if (block?.type === 'text' && block.text) {
-                  textParts.push(block.text);
-                }
-              }
-            } else if (typeof contentBlocks === 'string') {
-              textParts.push(contentBlocks);
-            }
-            const text = textParts.join('\n').trim();
-            if ('isApiErrorMessage' in newMessage && newMessage.isApiErrorMessage) {
-              pipeReturnHadErrorRef.current = true;
-              relayPipeMessage({
-                type: 'error',
-                data: text || 'Slave request failed',
-              });
-            } else if (text) {
-              relayPipeMessage({ type: 'stream', data: text });
-            }
-          }
         },
         newContent => {
           // setResponseLength handles updating both responseLengthRef (for
@@ -3241,16 +3214,6 @@ export function REPL({
 
       queryCheckpoint('query_end');
 
-      if (feature('UDS_INBOX')) {
-        if (abortController.signal.aborted) {
-          pipeReturnHadErrorRef.current = true;
-          relayPipeMessage({
-            type: 'error',
-            data: 'Slave request was interrupted before completion.',
-          });
-        }
-      }
-
       // Capture ant-only API metrics before resetLoadingState clears the ref.
       // For multi-request turns (tool use loops), compute P50 across all requests.
       if (process.env.USER_TYPE === 'ant' && apiMetricsRef.current.length > 0) {
@@ -3396,26 +3359,15 @@ export function REPL({
           }
         }
 
-        try {
-          await onQueryImpl(
-            latestMessages,
-            newMessages,
-            abortController,
-            shouldQuery,
-            additionalAllowedTools,
-            mainLoopModelParam,
-            effort,
-          );
-        } catch (error) {
-          if (feature('UDS_INBOX')) {
-            pipeReturnHadErrorRef.current = true;
-            relayPipeMessage({
-              type: 'error',
-              data: error instanceof Error ? error.message : String(error),
-            });
-          }
-          throw error;
-        }
+        await onQueryImpl(
+          latestMessages,
+          newMessages,
+          abortController,
+          shouldQuery,
+          additionalAllowedTools,
+          mainLoopModelParam,
+          effort,
+        );
       } finally {
         // queryGuard.end() atomically checks generation and transitions
         // running→idle. Returns false if a newer query owns the guard
@@ -3430,13 +3382,6 @@ export function REPL({
           resetLoadingState();
 
           await mrOnTurnComplete(messagesRef.current, abortController.signal.aborted);
-
-          if (feature('UDS_INBOX') && !pipeReturnHadErrorRef.current) {
-            relayPipeMessage({
-              type: 'done',
-              data: '',
-            });
-          }
 
           // Capture budget info before clearing (ant-only)
           let budgetInfo: { tokens: number; limit: number; nudges: number } | undefined;
@@ -4169,19 +4114,6 @@ export function REPL({
       // Reset cached microcompact state so stale pinned cache edits
       // don't reference tool_use_ids from truncated messages
       resetMicrocompactState();
-      if (feature('CONTEXT_COLLAPSE')) {
-        // Rewind truncates the REPL array. Commits whose archived span
-        // was past the rewind point can't be projected anymore
-        // (projectView silently skips them) but the staged queue and ID
-        // maps reference stale uuids. Simplest safe reset: drop
-        // everything. The ctx-agent will re-stage on the next
-        // threshold crossing.
-        /* eslint-disable @typescript-eslint/no-require-imports */
-        (
-          require('../services/contextCollapse/index.js') as typeof import('../services/contextCollapse/index.js')
-        ).resetContextCollapse();
-        /* eslint-enable @typescript-eslint/no-require-imports */
-      }
 
       // Restore state from the message we're rewinding to
       const permMode = message.permissionMode as InternalPermissionMode | undefined;
@@ -5423,9 +5355,7 @@ export function REPL({
         }
         onScroll={composedOnScroll}
       />
-      {feature('MESSAGE_ACTIONS') && isFullscreenEnvEnabled() && !disableMessageActions ? (
-        <MessageActionsKeybindings handlers={messageActionHandlers} isActive={cursor !== null} />
-      ) : null}
+      {null}
       <CancelRequestHandler {...cancelRequestProps} />
       <MCPConnectionManager key={remountKey} dynamicMcpConfig={dynamicMcpConfig} isStrictMcpConfig={strictMcpConfig}>
         <FullscreenLayout
@@ -5892,9 +5822,7 @@ export function REPL({
                       onShowMessageSelector={handleShowMessageSelector}
                       onMessageActionsEnter={
                         // Works during isLoading — edit cancels first; uuid selection survives appends.
-                        feature('MESSAGE_ACTIONS') && isFullscreenEnvEnabled() && !disableMessageActions
-                          ? enterMessageActions
-                          : undefined
+                        undefined
                       }
                       mcpClients={mcpClients}
                       pastedContents={pastedContents}

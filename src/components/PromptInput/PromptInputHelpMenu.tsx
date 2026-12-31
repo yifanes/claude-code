@@ -36,13 +36,7 @@ export function PromptInputHelpMenu(props: Props): React.ReactNode {
   const imagePasteShortcut = formatShortcut(useShortcutDisplay('chat:imagePaste', 'Chat', 'ctrl+v'));
 
   // Compute terminal shortcut element outside JSX to satisfy feature() constraint
-  const terminalShortcutElement = feature('TERMINAL_PANEL') ? (
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_terminal_panel', false) ? (
-      <Box>
-        <Text dimColor={dimColor}>{terminalShortcut} for terminal</Text>
-      </Box>
-    ) : null
-  ) : null;
+  const terminalShortcutElement = null;
 
   return (
     <Box paddingX={paddingX} flexDirection="row" gap={gap}>

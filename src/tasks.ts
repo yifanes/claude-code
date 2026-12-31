@@ -5,9 +5,7 @@ import { LocalAgentTask } from './tasks/LocalAgentTask/LocalAgentTask.js'
 import { LocalShellTask } from './tasks/LocalShellTask/LocalShellTask.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const LocalWorkflowTask: Task | null = feature('WORKFLOW_SCRIPTS')
-  ? require('./tasks/LocalWorkflowTask/LocalWorkflowTask.js').LocalWorkflowTask
-  : null
+const LocalWorkflowTask: Task | null = null
 const MonitorMcpTask: Task | null = feature('MONITOR_TOOL')
   ? require('./tasks/MonitorMcpTask/MonitorMcpTask.js').MonitorMcpTask
   : null
@@ -20,7 +18,6 @@ const MonitorMcpTask: Task | null = feature('MONITOR_TOOL')
  */
 export function getAllTasks(): Task[] {
   const tasks: Task[] = [LocalShellTask, LocalAgentTask, DreamTask]
-  if (LocalWorkflowTask) tasks.push(LocalWorkflowTask)
   if (MonitorMcpTask) tasks.push(MonitorMcpTask)
   return tasks
 }

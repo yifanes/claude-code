@@ -113,17 +113,7 @@ export function UserToolSuccessMessage({
           degrades that row instead of tearing down the whole Messages tree.
         */}
         <SentryErrorBoundary name="ToolResultMessage">{wrappedMessage}</SentryErrorBoundary>
-        {feature('BASH_CLASSIFIER')
-          ? classifierRule && (
-              <MessageResponse height={1}>
-                <Text dimColor>
-                  <Text color="success">{figures.tick}</Text>
-                  {' Auto-approved \u00b7 matched '}
-                  {`"${classifierRule}"`}
-                </Text>
-              </MessageResponse>
-            )
-          : null}
+        {null}
         {feature('TRANSCRIPT_CLASSIFIER')
           ? yoloReason && (
               <MessageResponse height={1}>

@@ -146,11 +146,7 @@ function useCanUseTool(
                 if (appState.toolPermissionContext.awaitAutomatedChecksBeforeDialog) {
                   const coordinatorDecision = await handleCoordinatorPermission({
                     ctx,
-                    ...(feature('BASH_CLASSIFIER')
-                      ? {
-                          pendingClassifierCheck: result.pendingClassifierCheck,
-                        }
-                      : {}),
+
                     updatedInput: result.updatedInput,
                     suggestions: result.suggestions,
                     permissionMode: appState.toolPermissionContext.mode,
@@ -172,11 +168,7 @@ function useCanUseTool(
                 const swarmDecision = await handleSwarmWorkerPermission({
                   ctx,
                   description,
-                  ...(feature('BASH_CLASSIFIER')
-                    ? {
-                        pendingClassifierCheck: result.pendingClassifierCheck,
-                      }
-                    : {}),
+
                   updatedInput: result.updatedInput,
                   suggestions: result.suggestions,
                 });
@@ -187,59 +179,6 @@ function useCanUseTool(
 
                 // Grace period: wait up to 2s for speculative classifier
                 // to resolve before showing the dialog (main agent only)
-                if (
-                  feature('BASH_CLASSIFIER') &&
-                  result.pendingClassifierCheck &&
-                  tool.name === BASH_TOOL_NAME &&
-                  !appState.toolPermissionContext.awaitAutomatedChecksBeforeDialog
-                ) {
-                  const speculativePromise = peekSpeculativeClassifierCheck((input as { command: string }).command);
-                  if (speculativePromise) {
-                    const raceResult = await Promise.race([
-                      speculativePromise.then(r => ({
-                        type: 'result' as const,
-                        result: r,
-                      })),
-                      new Promise<{ type: 'timeout' }>(res =>
-                        // eslint-disable-next-line no-restricted-syntax -- resolves with a value, not void
-                        setTimeout(res, 2000, { type: 'timeout' as const }),
-                      ),
-                    ]);
-
-                    if (ctx.resolveIfAborted(resolve)) return;
-
-                    if (
-                      raceResult.type === 'result' &&
-                      raceResult.result.matches &&
-                      raceResult.result.confidence === 'high' &&
-                      feature('BASH_CLASSIFIER')
-                    ) {
-                      // Classifier approved within grace period — skip dialog
-                      void consumeSpeculativeClassifierCheck((input as { command: string }).command);
-
-                      const matchedRule = raceResult.result.matchedDescription ?? undefined;
-                      if (matchedRule) {
-                        setClassifierApproval(toolUseID, matchedRule);
-                      }
-
-                      ctx.logDecision({
-                        decision: 'accept',
-                        source: { type: 'classifier' },
-                      });
-                      resolve(
-                        ctx.buildAllow(result.updatedInput ?? (input as Record<string, unknown>), {
-                          decisionReason: {
-                            type: 'classifier' as const,
-                            classifier: 'bash_allow' as const,
-                            reason: `Allowed by prompt rule: "${raceResult.result.matchedDescription}"`,
-                          },
-                        }),
-                      );
-                      return;
-                    }
-                    // Timeout or no match — fall through to show dialog
-                  }
-                }
 
                 // Show dialog and start hooks/classifier in background
                 handleInteractivePermission(

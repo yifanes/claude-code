@@ -92,15 +92,7 @@ type ListItem =
       status: 'running';
     };
 
-// WORKFLOW_SCRIPTS is ant-only (build_flags.yaml). Static imports would leak
-// ~1.3K lines into external builds. Gate with feature() + require so the
-// bundler can dead-code-eliminate the branch.
 /* eslint-disable @typescript-eslint/no-require-imports */
-// WorkflowDetailDialog 已移除：workflow 详情改由 /workflows 面板展示。
-const workflowTaskModule = feature('WORKFLOW_SCRIPTS')
-  ? (require('src/tasks/LocalWorkflowTask/LocalWorkflowTask.js') as typeof import('src/tasks/LocalWorkflowTask/LocalWorkflowTask.js'))
-  : null;
-const killWorkflowTask = workflowTaskModule?.killWorkflowTask ?? null;
 // skipWorkflowAgent / retryWorkflowAgent 仅由 /workflows 面板调用（原详情对话框已移除）。
 // Relative path, not `src/...` path-mapping — Bun's DCE can statically
 // resolve + eliminate `./` requires, but path-mapped strings stay opaque
@@ -258,12 +250,6 @@ export function BackgroundTasksDialog({ onDone, toolUseContext, initialDetailTas
         void killAgentTask(currentSelection.id);
       } else if (currentSelection.type === 'in_process_teammate' && currentSelection.status === 'running') {
         void killTeammateTask(currentSelection.id);
-      } else if (
-        currentSelection.type === 'local_workflow' &&
-        currentSelection.status === 'running' &&
-        killWorkflowTask
-      ) {
-        killWorkflowTask(currentSelection.id, setAppState);
       } else if (currentSelection.type === 'monitor_mcp' && currentSelection.status === 'running' && killMonitorMcp) {
         killMonitorMcp(currentSelection.id, setAppState);
       } else if (currentSelection.type === 'dream' && currentSelection.status === 'running') {
@@ -389,12 +375,6 @@ export function BackgroundTasksDialog({ onDone, toolUseContext, initialDetailTas
           />
         );
       case 'local_workflow': {
-        // shift+下/Enter 进入的 workflow 详情。原 WorkflowDetailDialog 已移除，
-        // 详情改由 /workflows 面板展示，但此处仍需一个能退出的占位视图——
-        // 否则用户进入后 Esc/←/q 全无效，卡死。照 MonitorMcpDetailDialog 模式：
-        // ←/Esc 返回（goBackToList：单任务关闭、多任务回列表），x kill（running）。
-        const onKill =
-          task.status === 'running' && killWorkflowTask ? () => killWorkflowTask(task.id, setAppState) : undefined;
         return (
           <Box
             key={`workflow-${task.id}`}
@@ -405,9 +385,6 @@ export function BackgroundTasksDialog({ onDone, toolUseContext, initialDetailTas
               if (e.key === 'left') {
                 e.preventDefault();
                 goBackToList();
-              } else if (e.key === 'x' && onKill) {
-                e.preventDefault();
-                onKill();
               }
             }}
           >
@@ -424,7 +401,6 @@ export function BackgroundTasksDialog({ onDone, toolUseContext, initialDetailTas
                 <Byline>
                   <KeyboardShortcutHint shortcut="←" action="go back" />
                   <KeyboardShortcutHint shortcut="Esc" action="close" />
-                  {onKill && <KeyboardShortcutHint shortcut="x" action="stop" />}
                 </Byline>
               )}
             >

@@ -67,9 +67,7 @@ const inputSchema = lazySchema(() =>
     to: z
       .string()
       .describe(
-        feature('UDS_INBOX')
-          ? `Recipient: teammate name, "*" for broadcast, "uds:<socket-path>" for a local peer${feature('LAN_PIPES') ? ', or "tcp:<host>:<port>" for a LAN peer' : ''} (use ListPeers to discover)`
-          : 'Recipient: teammate name, or "*" for broadcast to all teammates',
+        'Recipient: teammate name, or "*" for broadcast to all teammates',
       ),
     summary: z
       .string()
@@ -619,17 +617,6 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> =
     },
 
     async checkPermissions(input, _context) {
-      if (feature('LAN_PIPES') && parseAddress(input.to).scheme === 'tcp') {
-        return {
-          behavior: 'ask' as const,
-          message: `Send a message to LAN peer ${input.to}? This connects directly over TCP to a machine on your local network.`,
-          decisionReason: {
-            type: 'safetyCheck',
-            reason: 'Cross-machine LAN message requires explicit user consent',
-            classifierApprovable: false,
-          },
-        }
-      }
       return { behavior: 'allow' as const, updatedInput: input }
     },
 
@@ -668,20 +655,6 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> =
           errorCode: 9,
         }
       }
-      if (
-        feature('UDS_INBOX') &&
-        parseAddress(input.to).scheme === 'uds' &&
-        typeof input.message === 'string'
-      ) {
-        return { result: true }
-      }
-      if (
-        feature('LAN_PIPES') &&
-        parseAddress(input.to).scheme === 'tcp' &&
-        typeof input.message === 'string'
-      ) {
-        return { result: true }
-      }
       if (typeof input.message === 'string') {
         if (!input.summary || input.summary.trim().length === 0) {
           return {
@@ -697,14 +670,6 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> =
         return {
           result: false,
           message: 'structured messages cannot be broadcast (to: "*")',
-          errorCode: 9,
-        }
-      }
-      if (feature('UDS_INBOX') && parseAddress(input.to).scheme !== 'other') {
-        return {
-          result: false,
-          message:
-            'structured messages cannot be sent cross-session — only plain text',
           errorCode: 9,
         }
       }
@@ -765,18 +730,6 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> =
               success: false,
               message:
                 'uds addresses must not include inline auth tokens; use the ListPeers address',
-            },
-          }
-        }
-      }
-
-      if (feature('UDS_INBOX') && typeof input.message === 'string') {
-        const addr = parseAddress(input.to)
-        if (addr.scheme === 'uds' || addr.scheme === 'tcp') {
-          return {
-            data: {
-              success: false,
-              message: `Cross-session UDS/TCP pipe messaging is disabled in this hardened build.`,
             },
           }
         }

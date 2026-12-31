@@ -47,11 +47,7 @@ function logLoadOnce(success: boolean): void {
  * Awaits WASM init (Parser.init + Language.load). Must be called before
  * parseCommand/parseCommandRaw for the parser to be available. Idempotent.
  */
-export async function ensureInitialized(): Promise<void> {
-  if (feature('TREE_SITTER_BASH') || feature('TREE_SITTER_BASH_SHADOW')) {
-    await ensureParserInitialized()
-  }
-}
+export async function ensureInitialized(): Promise<void> {}
 
 export async function parseCommand(
   command: string,
@@ -62,24 +58,6 @@ export async function parseCommand(
   // regex/shell-quote path. Guarding the whole body inside the positive
   // branch lets Bun DCE the NAPI import AND keeps telemetry honest — we
   // only fire tengu_tree_sitter_load when a load was genuinely attempted.
-  if (feature('TREE_SITTER_BASH')) {
-    await ensureParserInitialized()
-    const mod = getParserModule()
-    logLoadOnce(mod !== null)
-    if (!mod) return null
-
-    try {
-      const rootNode = mod.parse(command)
-      if (!rootNode) return null
-
-      const commandNode = findCommandNode(rootNode, null)
-      const envVars = extractEnvVars(commandNode)
-
-      return { rootNode, envVars, commandNode, originalCommand: command }
-    } catch {
-      return null
-    }
-  }
   return null
 }
 
@@ -105,33 +83,6 @@ export async function parseCommandRaw(
   command: string,
 ): Promise<Node | null | typeof PARSE_ABORTED> {
   if (!command || command.length > MAX_COMMAND_LENGTH) return null
-  if (feature('TREE_SITTER_BASH') || feature('TREE_SITTER_BASH_SHADOW')) {
-    await ensureParserInitialized()
-    const mod = getParserModule()
-    logLoadOnce(mod !== null)
-    if (!mod) return null
-    try {
-      const result = mod.parse(command)
-      // SECURITY: Module loaded; null here = timeout/node-budget abort in
-      // bashParser.ts (PARSE_TIMEOUT_MS=50, MAX_NODES=50_000).
-      // Previously collapsed into `return null` → parse-unavailable → legacy
-      // path, which lacks EVAL_LIKE_BUILTINS — `trap`, `enable`, `hash` leaked.
-      if (result === null) {
-        logEvent('tengu_tree_sitter_parse_abort', {
-          cmdLength: command.length,
-          panic: false,
-        })
-        return PARSE_ABORTED
-      }
-      return result
-    } catch {
-      logEvent('tengu_tree_sitter_parse_abort', {
-        cmdLength: command.length,
-        panic: true,
-      })
-      return PARSE_ABORTED
-    }
-  }
   return null
 }
 

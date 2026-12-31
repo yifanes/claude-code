@@ -38,12 +38,7 @@ async function handleCoordinatorPermission(
     if (hookResult) return hookResult
 
     // 2. Try classifier (slow, inference -- bash only)
-    const classifierResult = feature('BASH_CLASSIFIER')
-      ? await ctx.tryClassifier?.(params.pendingClassifierCheck, updatedInput)
-      : null
-    if (classifierResult) {
-      return classifierResult
-    }
+    const classifierResult = null
   } catch (error) {
     // If automated checks fail unexpectedly, fall through to show the dialog
     // so the user can decide manually. Non-Error throws get a context prefix

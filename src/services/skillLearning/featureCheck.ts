@@ -9,7 +9,6 @@ import { feature } from 'bun:bundle'
  * `isSkillLearningEnabled`).
  */
 export function isSkillLearningCompiledIn(): boolean {
-  if (feature('SKILL_LEARNING')) return true
   return false
 }
 

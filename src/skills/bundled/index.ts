@@ -39,10 +39,4 @@ export function initBundledSkills(): void {
   registerDreamSkill()
   // NOTE: REVIEW_ARTIFACT's companion "hunter" skill was removed; the
   // ReviewArtifactTool itself is still gated by feature('REVIEW_ARTIFACT').
-  if (feature('BUILDING_CLAUDE_APPS')) {
-    /* eslint-disable @typescript-eslint/no-require-imports */
-    const { registerClaudeApiSkill } = require('./claudeApi.js')
-    /* eslint-enable @typescript-eslint/no-require-imports */
-    registerClaudeApiSkill()
-  }
 }

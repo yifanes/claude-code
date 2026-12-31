@@ -13,7 +13,6 @@ import { MessageResponse } from '../MessageResponse.js';
 import { openPath } from '../../utils/browser.js';
 import { getResolvedLanguage } from '../../utils/language.js';
 /* eslint-disable @typescript-eslint/no-require-imports */
-const teamMemSaved = feature('TEAMMEM') ? (require('./teamMemSaved.js') as typeof import('./teamMemSaved.js')) : null;
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { TURN_COMPLETION_VERBS } from '../../constants/turnCompletionVerbs.js';
 import { useTerminalSize } from '../../hooks/useTerminalSize.js';
@@ -352,11 +351,8 @@ function MemorySavedMessage({
 }): React.ReactNode {
   const bg = useSelectedMessageBg();
   const writtenPaths = (message.writtenPaths ?? []) as string[];
-  const team = feature('TEAMMEM') ? teamMemSaved!.teamMemSavedPart(message) : null;
-  const privateCount = writtenPaths.length - (team?.count ?? 0);
   const parts = [
-    privateCount > 0 ? `${privateCount} ${privateCount === 1 ? 'memory' : 'memories'}` : null,
-    team?.segment as React.ReactNode,
+    writtenPaths.length > 0 ? `${writtenPaths.length} ${writtenPaths.length === 1 ? 'memory' : 'memories'}` : null,
   ].filter(Boolean);
   return (
     <Box flexDirection="column" marginTop={addMargin ? 1 : 0} backgroundColor={bg}>

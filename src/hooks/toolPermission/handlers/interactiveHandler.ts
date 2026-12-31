@@ -68,11 +68,7 @@ function handleInteractivePermission(
 
   function forgetPipePermissionSilently(): void {}
 
-  function clearClassifierIndicator(): void {
-    if (feature('BASH_CLASSIFIER')) {
-      ctx.updateQueueItem({ classifierCheckInProgress: false })
-    }
-  }
+  function clearClassifierIndicator(): void {}
 
   const toolUseConfirm: ToolUseConfirm = {
     assistantMessage: ctx.assistantMessage,
@@ -83,13 +79,7 @@ function handleInteractivePermission(
     toolUseID: ctx.toolUseID,
     permissionResult: result,
     permissionPromptStartTimeMs,
-    ...(feature('BASH_CLASSIFIER')
-      ? {
-          classifierCheckInProgress:
-            !!result.pendingClassifierCheck &&
-            !awaitAutomatedChecksBeforeDialog,
-        }
-      : {}),
+
     onUserInteraction() {
       // Called when user starts interacting with the permission dialog
       // (e.g., arrow keys, tab, typing feedback)
@@ -312,105 +302,6 @@ function handleInteractivePermission(
   }
 
   // Execute bash classifier check asynchronously (if applicable)
-  if (
-    feature('BASH_CLASSIFIER') &&
-    result.pendingClassifierCheck &&
-    ctx.tool.name === BASH_TOOL_NAME &&
-    !awaitAutomatedChecksBeforeDialog
-  ) {
-    // UI indicator for "classifier running" — set here (not in
-    // toolExecution.ts) so commands that auto-allow via prefix rules
-    // don't flash the indicator for a split second before allow returns.
-    setClassifierChecking(ctx.toolUseID)
-    void executeAsyncClassifierCheck(
-      result.pendingClassifierCheck,
-      ctx.toolUseContext.abortController.signal,
-      ctx.toolUseContext.options.isNonInteractiveSession,
-      {
-        shouldContinue: () => !isResolved() && !userInteracted,
-        onComplete: () => {
-          clearClassifierChecking(ctx.toolUseID)
-          clearClassifierIndicator()
-        },
-        onAllow: decisionReason => {
-          if (!claim()) return
-          forgetPipePermission(
-            'Permission request was auto-approved before pipe response.',
-          )
-          if (bridgeCallbacks && bridgeRequestId) {
-            bridgeCallbacks.cancelRequest(bridgeRequestId)
-          }
-          clearClassifierChecking(ctx.toolUseID)
-
-          const matchedRule =
-            decisionReason.type === 'classifier'
-              ? (decisionReason.reason.match(
-                  /^Allowed by prompt rule: "(.+)"$/,
-                )?.[1] ?? decisionReason.reason)
-              : undefined
-
-          // Show auto-approved transition with dimmed options
-          if (feature('TRANSCRIPT_CLASSIFIER')) {
-            ctx.updateQueueItem({
-              classifierCheckInProgress: false,
-              classifierAutoApproved: true,
-              classifierMatchedRule: matchedRule,
-            })
-          }
-
-          if (
-            feature('TRANSCRIPT_CLASSIFIER') &&
-            decisionReason.type === 'classifier'
-          ) {
-            if (decisionReason.classifier === 'auto-mode') {
-              setYoloClassifierApproval(ctx.toolUseID, decisionReason.reason)
-            } else if (matchedRule) {
-              setClassifierApproval(ctx.toolUseID, matchedRule)
-            }
-          }
-
-          ctx.logDecision(
-            { decision: 'accept', source: { type: 'classifier' } },
-            { permissionPromptStartTimeMs },
-          )
-          resolveOnce(ctx.buildAllow(ctx.input, { decisionReason }))
-
-          // Keep checkmark visible, then remove dialog.
-          // 3s if terminal is focused (user can see it), 1s if not.
-          // User can dismiss early with Esc via onDismissCheckmark.
-          const signal = ctx.toolUseContext.abortController.signal
-          checkmarkAbortHandler = () => {
-            if (checkmarkTransitionTimer) {
-              clearTimeout(checkmarkTransitionTimer)
-              checkmarkTransitionTimer = undefined
-              // Sibling Bash error can fire this (StreamingToolExecutor
-              // cascades via siblingAbortController) — must drop the
-              // cosmetic ✓ dialog or it blocks the next queued item.
-              ctx.removeFromQueue()
-            }
-          }
-          const checkmarkMs = getTerminalFocused() ? 3000 : 1000
-          checkmarkTransitionTimer = setTimeout(() => {
-            checkmarkTransitionTimer = undefined
-            if (checkmarkAbortHandler) {
-              signal.removeEventListener('abort', checkmarkAbortHandler)
-              checkmarkAbortHandler = undefined
-            }
-            ctx.removeFromQueue()
-          }, checkmarkMs)
-          signal.addEventListener('abort', checkmarkAbortHandler, {
-            once: true,
-          })
-        },
-      },
-    ).catch(error => {
-      // Log classifier API errors for debugging but don't propagate them as interruptions
-      // These errors can be network failures, rate limits, or model issues - not user cancellations
-      logForDebugging(`Async classifier check failed: ${errorMessage(error)}`, {
-        level: 'error',
-      })
-    })
-  }
 }
 
 // --
