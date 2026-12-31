@@ -3,8 +3,9 @@ import React, { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Box, Text, useInput } from '@anthropic/ink';
 import { useKeybinding, useKeybindings } from '../../keybindings/useKeybinding.js';
 import type { PastedContent } from '../../utils/config.js';
-import { getImageFromClipboard } from '../../utils/imagePaste.js';
+import { readClipboardImage } from '../../utils/imagePaste.js';
 import type { ImageDimensions } from '../../utils/imageResizer.js';
+import { logError } from '../../utils/log.js';
 import { ClickableImageRef } from '../ClickableImageRef.js';
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js';
 import { Byline } from '@anthropic/ink';
@@ -144,9 +145,11 @@ export function SelectInputOption<T>({
     'chat:imagePaste',
     () => {
       if (!onImagePaste) return;
-      void getImageFromClipboard().then(imageData => {
-        if (imageData) {
-          onImagePaste(imageData.base64, imageData.mediaType, undefined, imageData.dimensions);
+      void readClipboardImage().then(result => {
+        if (result.kind === 'image') {
+          onImagePaste(result.base64, result.mediaType, undefined, result.dimensions);
+        } else if (result.kind === 'error') {
+          logError(new Error(`clipboard image paste failed: ${result.message}`));
         }
       });
     },

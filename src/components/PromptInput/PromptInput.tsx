@@ -76,7 +76,7 @@ import {
 } from '../../utils/fastMode.js';
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js';
 import type { PromptInputHelpers } from '../../utils/handlePromptSubmit.js';
-import { getImageFromClipboard, PASTE_THRESHOLD } from '../../utils/imagePaste.js';
+import { PASTE_THRESHOLD, readClipboardImage } from '../../utils/imagePaste.js';
 import type { ImageDimensions } from '../../utils/imageResizer.js';
 import { cacheImagePath, storeImage } from '../../utils/imageStore.js';
 import { isMacosOptionChar, MACOS_OPTION_SPECIAL_CHARS } from '../../utils/keyboardShortcuts.js';
@@ -1573,24 +1573,62 @@ function PromptInput({
   }, [toolPermissionContext, teamContext, viewedTeammate, setAppState, setToolPermissionContext, helpOpen]);
 
   // Handler for chat:imagePaste - paste image from clipboard
+  // One read at a time: the osascript round-trips take ~1.5s with no visual
+  // feedback, and a second press racing the first used to surface as a bogus
+  // "No image found". Extra presses are ignored while one is in flight.
+  const imagePasteInFlightRef = React.useRef(false);
   const handleImagePaste = useCallback(() => {
-    void getImageFromClipboard().then(imageData => {
-      if (imageData) {
-        onImagePaste(imageData.base64, imageData.mediaType);
-      } else {
-        const shortcutDisplay = getShortcutDisplay('chat:imagePaste', 'Chat', 'ctrl+v');
-        const message = env.isSSH()
-          ? "No image found in clipboard. You're SSH'd; try scp?"
-          : `No image found in clipboard. Use ${shortcutDisplay} to paste images.`;
-        addNotification({
-          key: 'no-image-in-clipboard',
-          text: message,
-          priority: 'immediate',
-          timeoutMs: 1000,
-        });
-      }
+    if (imagePasteInFlightRef.current) return;
+    imagePasteInFlightRef.current = true;
+    addNotification({
+      key: 'image-paste-in-flight',
+      text: 'Reading image from clipboard…',
+      priority: 'immediate',
+      timeoutMs: 10000,
     });
-  }, [addNotification, onImagePaste]);
+    const finish = () => {
+      imagePasteInFlightRef.current = false;
+      removeNotification('image-paste-in-flight');
+    };
+    void readClipboardImage()
+      .then(result => {
+        finish();
+        if (result.kind === 'image') {
+          onImagePaste(result.base64, result.mediaType);
+        } else if (result.kind === 'no-image') {
+          const shortcutDisplay = getShortcutDisplay('chat:imagePaste', 'Chat', 'ctrl+v');
+          const message = env.isSSH()
+            ? "No image found in clipboard. You're SSH'd; try scp?"
+            : `No image found in clipboard. Use ${shortcutDisplay} to paste images.`;
+          addNotification({
+            key: 'no-image-in-clipboard',
+            text: message,
+            priority: 'immediate',
+            timeoutMs: 4000,
+          });
+        } else {
+          // The clipboard had an image but we failed to save or process it —
+          // never report that as "no image".
+          logError(new Error(`clipboard image paste failed: ${result.message}`));
+          addNotification({
+            key: 'image-paste-error',
+            text: `Clipboard image could not be added: ${result.message}`,
+            priority: 'immediate',
+            timeoutMs: 12000,
+          });
+        }
+      })
+      .catch(error => {
+        finish();
+        logError(error as Error);
+        addNotification({
+          key: 'image-paste-error',
+          text: `Clipboard image could not be added: ${error instanceof Error ? error.message : String(error)}`,
+          priority: 'immediate',
+          timeoutMs: 12000,
+        });
+      });
+  }, [addNotification, removeNotification, onImagePaste]);
 
   // Register chat:submit handler directly in the handler registry (not via
   // useKeybindings) so that only the ChordInterceptor can invoke it for chord

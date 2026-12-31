@@ -4,9 +4,9 @@ import { logError } from 'src/utils/log.js'
 import { useDebounceCallback } from 'usehooks-ts'
 import type { InputEvent, Key } from '@anthropic/ink'
 import {
-  getImageFromClipboard,
   isImageFilePath,
   PASTE_THRESHOLD,
+  readClipboardImage,
   tryReadImageFromPath,
 } from '../utils/imagePaste.js'
 import type { ImageDimensions } from '../utils/imageResizer.js'
@@ -63,15 +63,18 @@ export function usePasteHandler({
   const checkClipboardForImageImpl = React.useCallback(() => {
     if (!onImagePaste || !isMountedRef.current) return
 
-    void getImageFromClipboard()
-      .then(imageData => {
-        if (imageData && isMountedRef.current) {
+    void readClipboardImage()
+      .then(result => {
+        if (!isMountedRef.current) return
+        if (result.kind === 'image') {
           onImagePaste(
-            imageData.base64,
-            imageData.mediaType,
+            result.base64,
+            result.mediaType,
             undefined, // no filename for clipboard images
-            imageData.dimensions,
+            result.dimensions,
           )
+        } else if (result.kind === 'error') {
+          logError(new Error(`clipboard image paste failed: ${result.message}`))
         }
       })
       .catch(error => {

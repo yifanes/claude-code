@@ -1,21 +1,17 @@
 import { feature } from 'bun:bundle'
 import { randomBytes } from 'crypto'
 import { execa } from 'execa'
+import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { basename, extname, isAbsolute, join } from 'path'
-import {
-  IMAGE_MAX_HEIGHT,
-  IMAGE_MAX_WIDTH,
-  IMAGE_TARGET_RAW_SIZE,
-} from '../constants/apiLimits.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { getImageProcessor } from '@claude-code-best/builtin-tools/tools/FileReadTool/imageProcessor.js'
-import { logForDebugging } from './debug.js'
 import { execFileNoThrowWithCwd } from './execFileNoThrow.js'
 import { getFsImplementation } from './fsOperations.js'
 import {
   detectImageFormatFromBase64,
   type ImageDimensions,
+  ImageResizeError,
   maybeResizeAndDownsampleImageBuffer,
 } from './imageResizer.js'
 import { logError } from './log.js'
@@ -29,39 +25,23 @@ type SupportedPlatform = 'darwin' | 'linux' | 'win32'
 
 // Threshold in characters for when to consider text a "large paste"
 export const PASTE_THRESHOLD = 800
-function getClipboardCommands() {
+function getClipboardCommands(screenshotPath: string) {
   const platform = process.platform as SupportedPlatform
 
-  // Platform-specific temporary file paths
-  // Use CLAUDE_CODE_TMPDIR if set, otherwise fall back to platform defaults.
-  // tmpdir() honors $TMPDIR so non-/tmp environments (Termux/Android, containers) work out of the box.
-  const baseTmpDir =
-    process.env.CLAUDE_CODE_TMPDIR ||
-    (platform === 'win32' ? process.env.TEMP || 'C:\\Temp' : tmpdir())
-  const screenshotFilename = 'claude_cli_latest_screenshot.png'
-  const tempPaths: Record<SupportedPlatform, string> = {
-    darwin: join(baseTmpDir, screenshotFilename),
-    linux: join(baseTmpDir, screenshotFilename),
-    win32: join(baseTmpDir, screenshotFilename),
-  }
-
-  const screenshotPath = tempPaths[platform] || tempPaths.linux
-
-  // Platform-specific clipboard commands
+  // Platform-specific clipboard commands. `screenshotPath` is a fresh file in
+  // a per-paste temp directory (see readClipboardImage).
   const commands: Record<
     SupportedPlatform,
     {
       checkImage: string
       saveImage: string
       getPath: string
-      deleteFile: string
     }
   > = {
     darwin: {
       checkImage: `osascript -e 'the clipboard as «class PNGf»'`,
-      saveImage: `osascript -e 'set png_data to (the clipboard as «class PNGf»)' -e 'set fp to open for access POSIX file "${screenshotPath}" with write permission' -e 'write png_data to fp' -e 'close access fp'`,
+      saveImage: `osascript -e 'set png_data to (the clipboard as «class PNGf»)' -e 'set fp to open for access POSIX file "${screenshotPath}" with write permission' -e 'set eof fp to 0' -e 'write png_data to fp' -e 'close access fp'`,
       getPath: `osascript -e 'get POSIX path of (the clipboard as «class furl»)'`,
-      deleteFile: `rm -f "${screenshotPath}"`,
     },
     linux: {
       checkImage:
@@ -69,27 +49,36 @@ function getClipboardCommands() {
       saveImage: `xclip -selection clipboard -t image/png -o > "${screenshotPath}" 2>/dev/null || wl-paste --type image/png > "${screenshotPath}" 2>/dev/null || xclip -selection clipboard -t image/bmp -o > "${screenshotPath}" 2>/dev/null || wl-paste --type image/bmp > "${screenshotPath}"`,
       getPath:
         'xclip -selection clipboard -t text/plain -o 2>/dev/null || wl-paste 2>/dev/null',
-      deleteFile: `rm -f "${screenshotPath}"`,
     },
     win32: {
       checkImage:
         'powershell -NoProfile -Command "(Get-Clipboard -Format Image) -ne $null"',
       saveImage: `powershell -NoProfile -Command "$img = Get-Clipboard -Format Image; if ($img) { $img.Save('${screenshotPath.replace(/\\/g, '\\\\')}', [System.Drawing.Imaging.ImageFormat]::Png) }"`,
       getPath: 'powershell -NoProfile -Command "Get-Clipboard"',
-      deleteFile: `del /f "${screenshotPath}"`,
     },
   }
 
-  return {
-    commands: commands[platform] || commands.linux,
-    screenshotPath,
-  }
+  return commands[platform] || commands.linux
 }
 
 export type ImageWithDimensions = {
   base64: string
   mediaType: string
   dimensions?: ImageDimensions
+}
+
+/**
+ * Outcome of reading an image from the clipboard. `no-image` means the
+ * clipboard genuinely has no image; `error` means there was one but we failed
+ * to save/process it — callers must not report that as "no image".
+ */
+export type ClipboardImageResult =
+  | ({ kind: 'image' } & ImageWithDimensions)
+  | { kind: 'no-image'; reason: string }
+  | { kind: 'error'; message: string }
+
+function firstLine(text: string | undefined): string {
+  return (text ?? '').trim().split('\n')[0]?.trim() ?? ''
 }
 
 /**
@@ -125,137 +114,142 @@ export async function hasImageInClipboard(): Promise<boolean> {
   return result.code === 0
 }
 
-export async function getImageFromClipboard(): Promise<ImageWithDimensions | null> {
-  // Fast path: native NSPasteboard reader (macOS only). Reads PNG bytes
-  // directly in-process and downsamples via CoreGraphics if over the
-  // dimension cap. ~5ms cold, sub-ms warm — vs. ~1.5s for the osascript
-  // path below. Throws if the native module is unavailable, in which case
-  // the catch block falls through to osascript. A `null` return from the
-  // native call is authoritative (clipboard has no image).
-  if (
-    feature('NATIVE_CLIPBOARD_IMAGE') &&
-    process.platform === 'darwin' &&
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_collage_kaleidoscope', true)
-  ) {
-    try {
-      const { getNativeModule } = await import('image-processor-napi')
-      const nativeModule = getNativeModule()
-      const readClipboard =
-        nativeModule && 'readClipboardImage' in nativeModule
-          ? (nativeModule as unknown as Record<string, Function>)
-              .readClipboardImage
-          : undefined
-      if (!readClipboard) {
-        throw new Error('native clipboard reader unavailable')
-      }
-      const native = readClipboard(IMAGE_MAX_WIDTH, IMAGE_MAX_HEIGHT)
-      if (!native) {
-        return null
-      }
-      // The native path caps dimensions but not file size. A complex
-      // 2000×2000 PNG can still exceed the 3.75MB raw / 5MB base64 API
-      // limit — for that edge case, run through the same size-cap that
-      // the osascript path uses (degrades to JPEG if needed). Cheap if
-      // already under: just a sharp metadata read.
-      const buffer: Buffer = native.png
-      if (buffer.length > IMAGE_TARGET_RAW_SIZE) {
-        const resized = await maybeResizeAndDownsampleImageBuffer(
-          buffer,
-          buffer.length,
-          'png',
-        )
-        return {
-          base64: resized.buffer.toString('base64'),
-          mediaType: `image/${resized.mediaType}`,
-          // resized.dimensions sees the already-downsampled buffer; native knows the true originals.
-          dimensions: {
-            originalWidth: native.originalWidth,
-            originalHeight: native.originalHeight,
-            displayWidth: resized.dimensions?.displayWidth ?? native.width,
-            displayHeight: resized.dimensions?.displayHeight ?? native.height,
-          },
-        }
-      }
-      return {
-        base64: buffer.toString('base64'),
-        mediaType: 'image/png',
-        dimensions: {
-          originalWidth: native.originalWidth,
-          originalHeight: native.originalHeight,
-          displayWidth: native.width,
-          displayHeight: native.height,
-        },
-      }
-    } catch (e) {
-      logError(e as Error)
-      // Fall through to osascript fallback.
-    }
-  }
-
-  const { commands, screenshotPath } = getClipboardCommands()
+/**
+ * Reads an image from the clipboard with a truthful outcome.
+ *
+ * Each call saves into its own temp directory. The previous implementation
+n * used one fixed filename shared by every Claude Code instance on the machine:
+ * AppleScript's `write` does not truncate, so a larger leftover produced a
+ * corrupt PNG; a read-only leftover made every later paste fail; and two
+ * presses racing on the same file surfaced as a bogus "No image found".
+ */
+export async function readClipboardImage(): Promise<ClipboardImageResult> {
+  const platform = process.platform as SupportedPlatform
+  // Use CLAUDE_CODE_TMPDIR if set, otherwise fall back to platform defaults.
+  // tmpdir() honors $TMPDIR so non-/tmp environments (Termux/Android, containers) work out of the box.
+  const baseTmpDir =
+    process.env.CLAUDE_CODE_TMPDIR ||
+    (platform === 'win32' ? process.env.TEMP || 'C:\\Temp' : tmpdir())
+  let tempDir: string | undefined
   try {
+    tempDir = await mkdtemp(join(baseTmpDir, 'claude-clipboard-'))
+    const { checkImage, saveImage } = getClipboardCommands(
+      join(tempDir, 'screenshot.png'),
+    )
+
     // Check if clipboard has image
-    const checkResult = await execa(commands.checkImage, {
+    const checkResult = await execa(checkImage, {
       shell: true,
       reject: false,
     })
     if (checkResult.exitCode !== 0) {
-      return null
+      return {
+        kind: 'no-image',
+        reason:
+          firstLine(checkResult.stderr) || `exit code ${checkResult.exitCode}`,
+      }
     }
 
     // Save the image
-    const saveResult = await execa(commands.saveImage, {
+    const saveResult = await execa(saveImage, {
       shell: true,
       reject: false,
     })
     if (saveResult.exitCode !== 0) {
-      return null
+      return {
+        kind: 'error',
+        message: `could not save the clipboard image (${firstLine(saveResult.stderr) || `exit code ${saveResult.exitCode}`})`,
+      }
     }
-
-    // Read the image and convert to base64
-    let imageBuffer = getFsImplementation().readFileBytesSync(screenshotPath)
-
-    // BMP is not supported by the API — convert to PNG via Sharp.
-    // This handles WSL2 where Windows copies images as BMP by default.
-    if (
-      imageBuffer.length >= 2 &&
-      imageBuffer[0] === 0x42 &&
-      imageBuffer[1] === 0x4d
-    ) {
-      const sharp = await getImageProcessor()
-      imageBuffer = await sharp(imageBuffer).png().toBuffer()
-    }
-
-    // Resize if needed to stay under 5MB API limit
-    const resized = await maybeResizeAndDownsampleImageBuffer(
-      imageBuffer,
-      imageBuffer.length,
-      'png',
-    )
-    const base64Image = resized.buffer.toString('base64')
-
-    // Detect format from magic bytes
-    const mediaType = detectImageFormatFromBase64(base64Image)
-
-    // Cleanup (fire-and-forget, don't await)
-    void execa(commands.deleteFile, { shell: true, reject: false })
 
     return {
-      base64: base64Image,
-      mediaType,
-      dimensions: resized.dimensions,
+      kind: 'image',
+      ...(await processImageBuffer(
+        await readFileBytes(join(tempDir, 'screenshot.png')),
+        'png',
+      )),
     }
-  } catch {
-    return null
+  } catch (error) {
+    return {
+      kind: 'error',
+      message: error instanceof Error ? error.message : String(error),
+    }
+  } finally {
+    if (tempDir) {
+      await rm(tempDir, { recursive: true, force: true })
+    }
   }
 }
 
+/**
+ * Loads an image file for the API: converts BMP to PNG (not API-supported,
+ * WSL2 writes BMP by default), caps size/dimensions, detects the real format.
+ * Throws ImageResizeError with a user-facing message when the image cannot be
+ * brought within limits.
+ */
+async function processImageBuffer(
+  imageBuffer: Buffer,
+  ext: string,
+): Promise<ImageWithDimensions> {
+  if (imageBuffer.length === 0) {
+    throw new ImageResizeError('Image file is empty (0 bytes)')
+  }
+
+  // BMP is not supported by the API — convert to PNG via Sharp.
+  const isBmp =
+    imageBuffer.length >= 2 &&
+    imageBuffer[0] === 0x42 &&
+    imageBuffer[1] === 0x4d
+  const normalized = isBmp ? await bmpToPng(imageBuffer) : imageBuffer
+
+  // Resize if needed to stay under 5MB API limit
+  const resized = await maybeResizeAndDownsampleImageBuffer(
+    normalized,
+    normalized.length,
+    ext,
+  )
+  const base64Image = resized.buffer.toString('base64')
+
+  // Detect format from magic bytes
+  const mediaType = detectImageFormatFromBase64(base64Image)
+
+  return {
+    base64: base64Image,
+    mediaType,
+    dimensions: resized.dimensions,
+  }
+}
+
+async function readFileBytes(path: string): Promise<Buffer> {
+  try {
+    return getFsImplementation().readFileBytesSync(path)
+  } catch (error) {
+    throw new Error(
+      `could not read the saved clipboard image (${error instanceof Error ? error.message : String(error)})`,
+    )
+  }
+}
+
+async function bmpToPng(imageBuffer: Buffer): Promise<Buffer> {
+  const sharp = await getImageProcessor()
+  return sharp(imageBuffer).png().toBuffer()
+}
+
+/**
+ * Convenience wrapper that drops the failure reason. Prefer readClipboardImage()
+ * when the UI should tell "no image" apart from "could not process".
+ */
+export async function getImageFromClipboard(): Promise<ImageWithDimensions | null> {
+  const result = await readClipboardImage()
+  return result.kind === 'image' ? result : null
+}
+
 export async function getImagePathFromClipboard(): Promise<string | null> {
-  const { commands } = getClipboardCommands()
+  const { getPath } = getClipboardCommands('unused')
 
   try {
     // Try to get text from clipboard
-    const result = await execa(commands.getPath, {
+    const result = await execa(getPath, {
       shell: true,
       reject: false,
     })
@@ -389,37 +383,13 @@ export async function tryReadImageFromPath(
   if (!imageBuffer) {
     return null
   }
-  if (imageBuffer.length === 0) {
-    logForDebugging(`Image file is empty: ${imagePath}`, { level: 'warn' })
-    return null
-  }
 
-  // BMP is not supported by the API — convert to PNG via Sharp.
-  if (
-    imageBuffer.length >= 2 &&
-    imageBuffer[0] === 0x42 &&
-    imageBuffer[1] === 0x4d
-  ) {
-    const sharp = await getImageProcessor()
-    imageBuffer = await sharp(imageBuffer).png().toBuffer()
-  }
-
-  // Resize if needed to stay under 5MB API limit
-  // Extract extension from path for format hint
   const ext = extname(imagePath).slice(1).toLowerCase() || 'png'
-  const resized = await maybeResizeAndDownsampleImageBuffer(
-    imageBuffer,
-    imageBuffer.length,
-    ext,
-  )
-  const base64Image = resized.buffer.toString('base64')
-
-  // Detect format from the actual file contents using magic bytes
-  const mediaType = detectImageFormatFromBase64(base64Image)
+  const processed = await processImageBuffer(imageBuffer, ext)
   return {
     path: imagePath,
-    base64: base64Image,
-    mediaType,
-    dimensions: resized.dimensions,
+    base64: processed.base64,
+    mediaType: processed.mediaType,
+    dimensions: processed.dimensions,
   }
 }
